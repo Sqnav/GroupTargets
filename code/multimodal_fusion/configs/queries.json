@@ -1,0 +1,10 @@
+{
+  "depth_offsets_sigma": [-2.0, -1.0, 0.0, 1.0, 2.0],
+  "minimum_depth_m": 0.001,
+  "local_half_width_bins": [1, 1, 1, 1],
+  "background_half_width_bins": [2, 2, 2, 2],
+  "contrast_floor_power": 1e-30,
+  "allow_unverified_doppler_prior": false,
+  "require_calibrated_sigma": false,
+  "slab_cache_entries": 16
+}

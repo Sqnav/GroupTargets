@@ -1,0 +1,8 @@
+{
+  "match_iou": 0.5,
+  "depth_tolerances_m": [0.5, 1.0, 3.0, 5.0],
+  "feature_positive_depth_tolerance_m": 1.0,
+  "depth_tie_atol_m": 0.000001,
+  "feature_tie_rtol": 0.000001,
+  "ranking_features": ["local_max_power", "local_mean_power", "local_energy_sum", "peak_contrast_db", "interpolated_power"]
+}
