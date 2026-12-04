@@ -1,0 +1,347 @@
+{
+  "schema": "exact_source_package_move_v1",
+  "scope": "Package/import/path changes; numerical models and group/association algorithms unchanged",
+  "files": {
+    "__init__.py": {
+      "previous_sha": "57b5c5c41f557cc901d5a6db0d4d17171a970b093a4ccdf116725d3aa8570ae9",
+      "previous_path": "code/radar_vision_localization/__init__.py",
+      "current_sha": "8e17dcb98509a6a4d3d08a64ccf0b2865a3634734dafc650b0cb9d31f458230c"
+    },
+    "src/__init__.py": {
+      "previous_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "previous_path": "code/radar_vision_localization/src/__init__.py",
+      "current_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "tests/test_module_outputs.py": {
+      "previous_sha": "c562220610c9c463a9fb0f15c36cbda626996f5c0ecc3e83088b7a512811acaf",
+      "previous_path": "code/radar_vision_localization/tests/test_module_outputs.py",
+      "current_sha": "bb794c0a38ee90fa62e0b55c88f7486a484f6f87592a5a9a49adb59f54639155"
+    },
+    "tests/test_workflow.py": {
+      "previous_sha": "8021c9a8cd59c33e8aee8f1d1e00ccbce1f7c6fcbf03dd3fac5a037f293b60d2",
+      "previous_path": "code/radar_vision_localization/tests/test_workflow.py",
+      "current_sha": "7f32bb64bb618a92c1aaaa7466c390dfb495f5b95e8afa191d343042a0c4431c"
+    },
+    "tests/test_phase15_metrics.py": {
+      "previous_sha": "f14d20e3efcaab4fb83117986f6f5d8e7f45528a813969a10c5828b6a8b50a6d",
+      "previous_path": "code/radar_vision_localization/tests/test_phase15_metrics.py",
+      "current_sha": "b81686f41f65e467847bd0a12ccd1684ccf1c85059b81971200efda848f266db"
+    },
+    "tests/test_phase15_group_edges.py": {
+      "previous_sha": "a9ae8930b4b7b485599f05427d7dd902f852ced3d91bcb8c91179ab41acf9527",
+      "previous_path": "code/radar_vision_localization/tests/test_phase15_group_edges.py",
+      "current_sha": "0d755de4940935ddc94a923e9400b1aae719b4bbf82558c3310296cb3d8d5478"
+    },
+    "tests/test_phase15_pipeline.py": {
+      "previous_sha": "8a8f5f6651606b7fcc11f26b2a5e1132c04c4ca8556ced855eb30bf04ee9e8c7",
+      "previous_path": "code/radar_vision_localization/tests/test_phase15_pipeline.py",
+      "current_sha": "492a7b3575d16926863827847f3e2376064d708c8f3af899a54834e1b5e753cc"
+    },
+    "tests/test_phase15.py": {
+      "previous_sha": "925c3e15a43712040fa811dcdb667807441e667b6876bdd62f26474f5e0f03ee",
+      "previous_path": "code/radar_vision_localization/tests/test_phase15.py",
+      "current_sha": "f07fe57abe2a3983eb207a6f3d2464d7dc80b664457d243a956aedae9547ac86"
+    },
+    "tests/test_depth.py": {
+      "previous_sha": "abf2ec329a2e84ea5a18d2896b310a41eeddf44318696f92e9a9aed682a89c72",
+      "previous_path": "code/radar_vision_localization/tests/test_depth.py",
+      "current_sha": "804a7c815ef4d0bb3f6a5d12a79602cbae21dd8301b1d6b14fda8e4e0756701a"
+    },
+    "scripts/module_outputs.py": {
+      "previous_sha": "76996e600ef1adc09e2d6d89af33b551e302bd94376031ab856273df449030bd",
+      "previous_path": "code/radar_vision_localization/scripts/module_outputs.py",
+      "current_sha": "43f55a8e05355963cffbc940e645a30e176f50e4045f1e0caa459d6f978167de",
+      "export_sha": "8d119f84f83dfd6ce353598aec08943d684f05109a2506cdfb650e6e453fb257"
+    },
+    "scripts/observation_links.py": {
+      "previous_sha": "eafd5a1437d53962cd22b256fec99ae7b50ae68ab40ff5b7e92f6be84971788b",
+      "previous_path": "code/radar_vision_localization/scripts/observation_links.py",
+      "current_sha": "60b1b43c4602c65d4bc3a750fa9a14161c38bd9fb05d601891ad9b7bee58abb9"
+    },
+    "scripts/workflow.py": {
+      "previous_sha": "faadb49309361204c402fb69ae5de471d4ea64ea62ccc7e90b4818f2d78251f5",
+      "previous_path": "code/radar_vision_localization/scripts/workflow.py",
+      "current_sha": "2fbb9921745f74120dada9a3a941516d36b1f8a26cb615e584794adaf3d5d737"
+    },
+    "scripts/plotting.py": {
+      "previous_sha": "893ab0653a52454297187ecf175ccbb679cd69208a0473feddcc1e964f242a58",
+      "previous_path": "code/radar_vision_localization/scripts/plotting.py",
+      "current_sha": "84e7a02e5740a27dc0392b01708f3e5e798e238a496c45b4c096eb4cb8a8e3c6"
+    },
+    "scripts/progress.py": {
+      "previous_sha": "9ee59fd646951a4cfcedc4591c80afdc903c96320ac6c2bc4bfdb1cb60158740",
+      "previous_path": "code/radar_vision_localization/scripts/progress.py",
+      "current_sha": "f77d3b98d1696df225e413ce765f0f88179fff52b0aad94073fdbda13392f62f"
+    },
+    "scripts/launch.py": {
+      "previous_sha": "8ba6cd08298723615958039a598f06da419cd28bb203285b9d1cec95f9fb05a3",
+      "previous_path": "code/radar_vision_localization/scripts/launch.py",
+      "current_sha": "e6986d1e0432fc86bbe319daddb91855fe6d1e739bdfa87c163caad466a82574"
+    },
+    "scripts/train.py": {
+      "previous_sha": "b79eacfe98ab6ca62b19932e9bec27504a76a2e8170152d62762eaa18d37f1fe",
+      "previous_path": "code/radar_vision_localization/scripts/train.py",
+      "current_sha": "4d95d971cae9a0d67b8ccce1fa3ed023e87f2bbd8565eee77c5fee744f99f12b"
+    },
+    "scripts/features.py": {
+      "previous_sha": "7f7a030ef2941703859c3cb0eb037b4197f89120f22a0de88f8504382296bd9d",
+      "previous_path": "code/radar_vision_localization/scripts/features.py",
+      "current_sha": "5de7072f661d7b78d639f13419cf3712b160fc7c370b65ce631a5cb984624bcf"
+    },
+    "scripts/model.py": {
+      "previous_sha": "58bf3ab7ee9d6a2d94012a9e6048014825747f611b9e960300c780412254de13",
+      "previous_path": "code/radar_vision_localization/scripts/model.py",
+      "current_sha": "58bf3ab7ee9d6a2d94012a9e6048014825747f611b9e960300c780412254de13"
+    },
+    "scripts/geometry.py": {
+      "previous_sha": "f4c53b54bd986f5c306dd0a0fe7edef30618f8e8823ce8fa870fe0c2f88a0e9f",
+      "previous_path": "code/radar_vision_localization/scripts/geometry.py",
+      "current_sha": "f4c53b54bd986f5c306dd0a0fe7edef30618f8e8823ce8fa870fe0c2f88a0e9f"
+    },
+    "scripts/__init__.py": {
+      "previous_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "previous_path": "code/radar_vision_localization/scripts/__init__.py",
+      "current_sha": "76cf2371cf3e304af683a1ba82490ba142319de4db0fea4286ce780896a3d84c"
+    },
+    "src/rvloc/__init__.py": {
+      "previous_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "previous_path": "code/radar_vision_localization/src/rvloc/__init__.py",
+      "current_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "src/rvloc/group_joint/__init__.py": {
+      "previous_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "previous_path": "code/radar_vision_localization/src/rvloc/group_joint/__init__.py",
+      "current_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "src/rvloc/group_joint/group/relation_graph.py": {
+      "previous_sha": "0faf46986444a7d83a0134e088e4976c82df099328b15b3bdbfb938dba0b36eb",
+      "previous_path": "code/radar_vision_localization/src/rvloc/group_joint/group/relation_graph.py",
+      "current_sha": "0faf46986444a7d83a0134e088e4976c82df099328b15b3bdbfb938dba0b36eb"
+    },
+    "src/rvloc/group_joint/group/group_state.py": {
+      "previous_sha": "27fc0fdddfb46a13b12898fe67a34c2c96b68ee5198a23331fa250e7d9654563",
+      "previous_path": "code/radar_vision_localization/src/rvloc/group_joint/group/group_state.py",
+      "current_sha": "27fc0fdddfb46a13b12898fe67a34c2c96b68ee5198a23331fa250e7d9654563"
+    },
+    "src/rvloc/group_joint/group/robust_aggregation.py": {
+      "previous_sha": "5d50b55b0ca01b04c54ba3dc2e2f348e86211997b664ccb997293e94be9de753",
+      "previous_path": "code/radar_vision_localization/src/rvloc/group_joint/group/robust_aggregation.py",
+      "current_sha": "5d50b55b0ca01b04c54ba3dc2e2f348e86211997b664ccb997293e94be9de753"
+    },
+    "src/rvloc/group_joint/group/contracts.py": {
+      "previous_sha": "cd9aca9e222efb3c05574bd9627c58507f38cc004f17c44df496bc45d8c6f7db",
+      "previous_path": "code/radar_vision_localization/src/rvloc/group_joint/group/contracts.py",
+      "current_sha": "cd9aca9e222efb3c05574bd9627c58507f38cc004f17c44df496bc45d8c6f7db"
+    },
+    "src/rvloc/group_joint/group/__init__.py": {
+      "previous_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "previous_path": "code/radar_vision_localization/src/rvloc/group_joint/group/__init__.py",
+      "current_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "scripts/phase15/selfcheck.py": {
+      "previous_sha": "5b87aedc76d93b01dc8390da8095c530b8ffdd82ca88ddb483220f9570e4b3a9",
+      "previous_path": "code/radar_vision_localization/scripts/phase15/selfcheck.py",
+      "current_sha": "5b87aedc76d93b01dc8390da8095c530b8ffdd82ca88ddb483220f9570e4b3a9"
+    },
+    "scripts/phase15/pipeline.py": {
+      "previous_sha": "1a75bad2193754a5de762e4d43712f9b924f4428fb3945bcbe18785cb388cdce",
+      "previous_path": "code/radar_vision_localization/scripts/phase15/pipeline.py",
+      "current_sha": "ddd4135ced5684d1d950e35954bbb599daefcd86714d464259e3774930a5ec5a"
+    },
+    "scripts/phase15/evaluation.py": {
+      "previous_sha": "2fadd32f550f726dff0a1ad7a2b27d6f33ed7a1248dbd1520c812d318eb3a2fa",
+      "previous_path": "code/radar_vision_localization/scripts/phase15/evaluation.py",
+      "current_sha": "2fadd32f550f726dff0a1ad7a2b27d6f33ed7a1248dbd1520c812d318eb3a2fa"
+    },
+    "scripts/phase15/oof.py": {
+      "previous_sha": "909bbf4d4bd7d26c1d3e9cfe519c3feffa4794c7d6c37f312f281c7b8f1bb4fa",
+      "previous_path": "code/radar_vision_localization/scripts/phase15/oof.py",
+      "current_sha": "909bbf4d4bd7d26c1d3e9cfe519c3feffa4794c7d6c37f312f281c7b8f1bb4fa"
+    },
+    "scripts/phase15/tracking.py": {
+      "previous_sha": "25e500a9425bf0aba608a1d2a934ab7b799c64c0bd183490fa9fb924f1452b82",
+      "previous_path": "code/radar_vision_localization/scripts/phase15/tracking.py",
+      "current_sha": "25e500a9425bf0aba608a1d2a934ab7b799c64c0bd183490fa9fb924f1452b82"
+    },
+    "scripts/phase15/data.py": {
+      "previous_sha": "b63a0059dc84297fe102bee1c215ed017d5094286f96eb73bd60eb01ce6c197d",
+      "previous_path": "code/radar_vision_localization/scripts/phase15/data.py",
+      "current_sha": "db8858c95cd7b92eb4dcbf53c2e8631451b229fc90cc153aa7ee998380447d73"
+    },
+    "scripts/phase15/calibration.py": {
+      "previous_sha": "ab7f643e993d78ce0c0a9ac46d077e3076bad8a1ba40dc6d56dbacd4b2abce95",
+      "previous_path": "code/radar_vision_localization/scripts/phase15/calibration.py",
+      "current_sha": "ab7f643e993d78ce0c0a9ac46d077e3076bad8a1ba40dc6d56dbacd4b2abce95"
+    },
+    "scripts/phase15/__init__.py": {
+      "previous_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "previous_path": "code/radar_vision_localization/scripts/phase15/__init__.py",
+      "current_sha": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "__main__.py": {
+      "previous_sha": "cccdd88b834f2a8e387ff068a1efaa9b42f5b00d6f5aefc7fa37c88185a03b82",
+      "previous_path": "code/uav_vision/__main__.py",
+      "current_sha": "cccdd88b834f2a8e387ff068a1efaa9b42f5b00d6f5aefc7fa37c88185a03b82"
+    },
+    "scripts/shared_observations.py": {
+      "previous_sha": "c3a5a1a86631d1fd393369a2c105fdf0462af38b15197b935b9ff088ea362400",
+      "previous_path": "code/uav_vision/scripts/shared_observations.py",
+      "current_sha": "7e8d05e79fee7ea75f3fc8694c059289a69df5550cf8b1b96e4074136a7a2331"
+    },
+    "scripts/tracking.py": {
+      "previous_sha": "9f9322206466558ec0399483fde2c1ee48395cfbae13d245d9300c6113ffa09c",
+      "previous_path": "code/uav_vision/scripts/tracking.py",
+      "current_sha": "9f9322206466558ec0399483fde2c1ee48395cfbae13d245d9300c6113ffa09c"
+    },
+    "scripts/vision.py": {
+      "previous_sha": "0295693649823ff9c37493d63fd9972823f1acffe90d5262981fdcf5ae2d9178",
+      "previous_path": "code/uav_vision/scripts/vision.py",
+      "current_sha": "0295693649823ff9c37493d63fd9972823f1acffe90d5262981fdcf5ae2d9178"
+    },
+    "scripts/dinov3_training.py": {
+      "previous_sha": "fdb33503080287200f19be00330679a40bbb9174d89a39b078ecb5462fe90d46",
+      "previous_path": "code/uav_vision/scripts/dinov3_training.py",
+      "current_sha": "bccf37776378cc761382d8bc954a7050103860cd62eff97ede92f81a81cfbcf2"
+    },
+    "scripts/dinov3_inference.py": {
+      "previous_sha": "7969ad449e598f38d90e75f57e4ca9b14b3cd8c4200933fe9f034e9310a005c5",
+      "previous_path": "code/uav_vision/scripts/dinov3_inference.py",
+      "current_sha": "ec1e7bde9a4c0315b68cbde86645bbc385b6a5e035569d70bd547608983393b2"
+    },
+    "scripts/dinov3_detector.py": {
+      "previous_sha": "80ec293c66f2f7475be8bef5236abd496e6240053844149fefbf434848ed967c",
+      "previous_path": "code/uav_vision/scripts/dinov3_detector.py",
+      "current_sha": "2bab21f2f91eb470488cd754a84c990ac322b29889e7c5f897e7b10daeddd957"
+    },
+    "scripts/training_launcher.py": {
+      "previous_sha": "98bfec3ebe4abb3febb91488f5381e8089bcab8bc1b88e5783553e57b9405f7a",
+      "previous_path": "code/uav_vision/scripts/training_launcher.py",
+      "current_sha": "98bfec3ebe4abb3febb91488f5381e8089bcab8bc1b88e5783553e57b9405f7a"
+    },
+    "scripts/detection_report.py": {
+      "previous_sha": "26af47e5cb203e2734f9caf700fa42a5246cba12501836ae5622a68813e6006a",
+      "previous_path": "code/uav_vision/scripts/detection_report.py",
+      "current_sha": "6adfc65af71516b02841844bffcdb65b324861bcac6794be1c174cb125939469"
+    },
+    "scripts/temporal_filter.py": {
+      "previous_sha": "40092d8d87f1e1e34a2ed742fe2cc1eb5f259f6c0fa20d5c43647371ef6ecb71",
+      "previous_path": "code/uav_vision/scripts/temporal_filter.py",
+      "current_sha": "40092d8d87f1e1e34a2ed742fe2cc1eb5f259f6c0fa20d5c43647371ef6ecb71"
+    },
+    "scripts/online_detection.py": {
+      "previous_sha": "71d9b6722d5769120bc2d341bf500c1a8f80b2ff1d30b5170b124ca9db833089",
+      "previous_path": "code/uav_vision/scripts/online_detection.py",
+      "current_sha": "c382c3eb283c233a6d319d907e34167e7c0792610ba1c076a7683d22a80552dc"
+    },
+    "scripts/dinov3_pipeline.py": {
+      "previous_sha": "30774b4136eca5462640ec4816d70f3ec73ea56a0fedcf535f74e976cef66f06",
+      "previous_path": "code/uav_vision/scripts/dinov3_pipeline.py",
+      "current_sha": "b1ae21e23ccbf4e124858d82cbcd16801afc158b5e0d844272a66f96f6f594ad"
+    },
+    "tests/test_shared_observations.py": {
+      "previous_sha": "86a5d17b5109a998c5a45b6a7965e243e5dfea60c828cc4c10c69f9bce054b55",
+      "previous_path": "code/uav_vision/tests/test_shared_observations.py",
+      "current_sha": "2955a118d4c463ef081a46ae63423ce46cf18df49685d8d0993180699340704f"
+    },
+    "tests/test_tracking.py": {
+      "previous_sha": "69a63fa133f74719bd7b9cf0a00a7dbd1cab09b3dc6bafeb3e4db4c223522221",
+      "previous_path": "code/uav_vision/tests/test_tracking.py",
+      "current_sha": "9e0c3be12a915120c765895531303782e894b1c7f6d9387e3da66f03f751124e"
+    },
+    "tests/test_dinov3.py": {
+      "previous_sha": "1a3f7f3dbf4a9c320a0212e9436c8c507c3347840021a0a9511695afc3843b49",
+      "previous_path": "code/uav_vision/tests/test_dinov3.py",
+      "current_sha": "379b7e70ec4c2235ec2cb470d15c95a4d6845df2278de1cf5805ea796b9a6b28"
+    },
+    "third_party/dinov3/vision_transformer.py": {
+      "previous_sha": "6b82b8519e2100c24f74ab8c6c8295c0772ac5ad39eb25f1aa8e17c463a1f3fc",
+      "previous_path": "code/uav_vision/third_party/dinov3/vision_transformer.py",
+      "current_sha": "6b82b8519e2100c24f74ab8c6c8295c0772ac5ad39eb25f1aa8e17c463a1f3fc"
+    },
+    "third_party/dinov3/__init__.py": {
+      "previous_sha": "21856837ca4fcc39a8a7cfb4fb3e6627d567354a1803e045240a1f8528ec3978",
+      "previous_path": "code/uav_vision/third_party/dinov3/__init__.py",
+      "current_sha": "21856837ca4fcc39a8a7cfb4fb3e6627d567354a1803e045240a1f8528ec3978"
+    },
+    "third_party/dinov3/utils/utils.py": {
+      "previous_sha": "d6fe7fe621b2ae3db89e3af588fbee0c78afe2130f4548dff87c94cbd734fe40",
+      "previous_path": "code/uav_vision/third_party/dinov3/utils/utils.py",
+      "current_sha": "d6fe7fe621b2ae3db89e3af588fbee0c78afe2130f4548dff87c94cbd734fe40"
+    },
+    "third_party/dinov3/utils/dtype.py": {
+      "previous_sha": "0c53f5cc155ea7e9899bc611493193fef9b985f23cb7d990401e22c363ac4419",
+      "previous_path": "code/uav_vision/third_party/dinov3/utils/dtype.py",
+      "current_sha": "0c53f5cc155ea7e9899bc611493193fef9b985f23cb7d990401e22c363ac4419"
+    },
+    "third_party/dinov3/utils/custom_callable.py": {
+      "previous_sha": "4e3508a7e2fb419aae447e4a17049c5aef4603e42bce548ac3b317749c24d1c3",
+      "previous_path": "code/uav_vision/third_party/dinov3/utils/custom_callable.py",
+      "current_sha": "4e3508a7e2fb419aae447e4a17049c5aef4603e42bce548ac3b317749c24d1c3"
+    },
+    "third_party/dinov3/utils/cluster.py": {
+      "previous_sha": "d1a003ad571ad0f69e1b1a495ada8d079068fbed27ec929cb6b12a4eb1afa82b",
+      "previous_path": "code/uav_vision/third_party/dinov3/utils/cluster.py",
+      "current_sha": "d1a003ad571ad0f69e1b1a495ada8d079068fbed27ec929cb6b12a4eb1afa82b"
+    },
+    "third_party/dinov3/utils/__init__.py": {
+      "previous_sha": "83e6ec1f0cea862f18ae111560e2eadf2fff1873e3fdd7d358dee8d32d0ade8d",
+      "previous_path": "code/uav_vision/third_party/dinov3/utils/__init__.py",
+      "current_sha": "83e6ec1f0cea862f18ae111560e2eadf2fff1873e3fdd7d358dee8d32d0ade8d"
+    },
+    "third_party/dinov3/layers/sparse_linear.py": {
+      "previous_sha": "1b8fc35883372fa8387eb3c92707adaa3287816fee9b2b55a48af07fe4188eb0",
+      "previous_path": "code/uav_vision/third_party/dinov3/layers/sparse_linear.py",
+      "current_sha": "1b8fc35883372fa8387eb3c92707adaa3287816fee9b2b55a48af07fe4188eb0"
+    },
+    "third_party/dinov3/layers/rope_position_encoding.py": {
+      "previous_sha": "af8ea35acb76d18ad4d53b844d5057bf01472a848375c51d70583a87f044efd1",
+      "previous_path": "code/uav_vision/third_party/dinov3/layers/rope_position_encoding.py",
+      "current_sha": "af8ea35acb76d18ad4d53b844d5057bf01472a848375c51d70583a87f044efd1"
+    },
+    "third_party/dinov3/layers/rms_norm.py": {
+      "previous_sha": "8509ffc53f0bbe9e353a8b9e57ca2396795640b4ecc85140c27b17127c971869",
+      "previous_path": "code/uav_vision/third_party/dinov3/layers/rms_norm.py",
+      "current_sha": "8509ffc53f0bbe9e353a8b9e57ca2396795640b4ecc85140c27b17127c971869"
+    },
+    "third_party/dinov3/layers/patch_embed.py": {
+      "previous_sha": "c592c7262779c8e1789ed502aee81bdd55eba4607065f8d04ae95eea683d0ef1",
+      "previous_path": "code/uav_vision/third_party/dinov3/layers/patch_embed.py",
+      "current_sha": "c592c7262779c8e1789ed502aee81bdd55eba4607065f8d04ae95eea683d0ef1"
+    },
+    "third_party/dinov3/layers/layer_scale.py": {
+      "previous_sha": "f9a10ee763a62136f9e814bfe2f2209c2cb501dfdc5573f858ab01ba9a69c23f",
+      "previous_path": "code/uav_vision/third_party/dinov3/layers/layer_scale.py",
+      "current_sha": "f9a10ee763a62136f9e814bfe2f2209c2cb501dfdc5573f858ab01ba9a69c23f"
+    },
+    "third_party/dinov3/layers/fp8_linear.py": {
+      "previous_sha": "c882484f121133e334432a83d3195c87e576cc680b9008ee57a47ba9daeb195a",
+      "previous_path": "code/uav_vision/third_party/dinov3/layers/fp8_linear.py",
+      "current_sha": "c882484f121133e334432a83d3195c87e576cc680b9008ee57a47ba9daeb195a"
+    },
+    "third_party/dinov3/layers/ffn_layers.py": {
+      "previous_sha": "398b40e2f64e8630c47a41e63193a85a540a5fa986e4bb02fa28254759413893",
+      "previous_path": "code/uav_vision/third_party/dinov3/layers/ffn_layers.py",
+      "current_sha": "398b40e2f64e8630c47a41e63193a85a540a5fa986e4bb02fa28254759413893"
+    },
+    "third_party/dinov3/layers/dino_head.py": {
+      "previous_sha": "cd7a83f00ac449f962484bad0f2959be477781e57943508428d32ff88f41fe33",
+      "previous_path": "code/uav_vision/third_party/dinov3/layers/dino_head.py",
+      "current_sha": "cd7a83f00ac449f962484bad0f2959be477781e57943508428d32ff88f41fe33"
+    },
+    "third_party/dinov3/layers/block.py": {
+      "previous_sha": "d78d14eaeee1741986e1c5363b57fbdd9d385599ba34c9460c9657f1f1a8cc95",
+      "previous_path": "code/uav_vision/third_party/dinov3/layers/block.py",
+      "current_sha": "d78d14eaeee1741986e1c5363b57fbdd9d385599ba34c9460c9657f1f1a8cc95"
+    },
+    "third_party/dinov3/layers/attention.py": {
+      "previous_sha": "d3223edeeaaef56965146e565d8fc700cef18a9e4141650906b899df8fd6c7ef",
+      "previous_path": "code/uav_vision/third_party/dinov3/layers/attention.py",
+      "current_sha": "d3223edeeaaef56965146e565d8fc700cef18a9e4141650906b899df8fd6c7ef"
+    },
+    "third_party/dinov3/layers/__init__.py": {
+      "previous_sha": "0707ef3e9c20aff594c3817f64a2c8ff34a21bd3b55e7d03471969fd314dde20",
+      "previous_path": "code/uav_vision/third_party/dinov3/layers/__init__.py",
+      "current_sha": "0707ef3e9c20aff594c3817f64a2c8ff34a21bd3b55e7d03471969fd314dde20"
+    }
+  }
+}

@@ -1,0 +1,11 @@
+numpy
+opencv-python
+scipy
+torch
+torchvision
+safetensors
+faster-coco-eval==1.8.1
+tqdm
+Pillow
+# Reuse the existing .envs/uav_detection_deimv2 environment.
+matplotlib

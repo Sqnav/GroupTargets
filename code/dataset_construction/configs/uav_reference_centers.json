@@ -1,0 +1,560 @@
+{
+  "schema": "non_blade_mesh_aabb_v1",
+  "definition": "Asset-local axis-aligned bounding-box midpoint after excluding aerodynamic blades; retain fuselage, arms, guards, landing gear, mechanical hubs and motors",
+  "coordinate_frame": "Unreal asset-local XYZ in metres, Z up; scale1; origin-to-reference vector",
+  "local_ned_conversion": [
+    1,
+    1,
+    -1
+  ],
+  "default_runtime_scale": 3.0,
+  "render_geometry": "unchanged, all blades retained in images",
+  "full_mesh_envelope": "all original vertices including blades, measured about new reference",
+  "legacy_policy": "No target_reference in frozen metadata means original actor origin; never reinterpret existing captures/IQ",
+  "selection_manifest_sha256": "ceeda4d9a6229ba27a8eba09dfb032aeb66d31bc1e1b480a9c3ab08da186d723",
+  "assets": {
+    "UAV1": {
+      "center_local_ue_m_at_scale_1": [
+        0.0,
+        -0.016349620819091804,
+        0.022882533073425297
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.3689463576874474,
+      "source_uasset_sha256": "e4f153c7dd8a3846de1877ea5451f21311816b174a4d9ef32b471e0fa5a68713",
+      "source_uexp_sha256": "215e0a70d74e4dcc36a180d03ae44245472cf988c5edef2a9da0bb2f4d55aa67",
+      "selection_sha256": "24d46630aa37e023b29ec6b3a7fcf6e29bf40a28c22ffc0533fecb3638ef716c",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.16865543365478516,
+        -0.24724475860595704,
+        -0.08131022453308105
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.16865543365478516,
+        0.21454551696777344,
+        0.12707529067993165
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV1_blade_selection.npz",
+      "selection_artifact_sha256": "0f5637e3f2dbacbdf066e74de50ebc50f7b18609d447892dfb11dbdadbcf1b9e",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 2806,
+      "mechanical_hubs_retained": true
+    },
+    "UAV2": {
+      "center_local_ue_m_at_scale_1": [
+        0.0,
+        -0.11242426633834839,
+        0.004343719482421876
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.3502154963801844,
+      "source_uasset_sha256": "ddafb123dc3e857eacd3c9234e3d69db30aa7638aba476f3d9c215b3af41cc30",
+      "source_uexp_sha256": "ef7d9e6f2ecfd6623414acf0d60b1c59b6412de5d0c63d3ac7976081356f463d",
+      "selection_sha256": "5030df20ab577ef066b73ebbfef6ecae51b5b12d67c30ae44e500a7c42d7f687",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.18115859985351562,
+        -0.2658699035644531,
+        -0.11022767066955566
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.18115859985351562,
+        0.04102137088775635,
+        0.11891510963439941
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV2_blade_selection.npz",
+      "selection_artifact_sha256": "ece688e129f1c925de6e57b41b7109660625f1539702a4e6b3eae0f2701a3064",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 9734,
+      "mechanical_hubs_retained": true
+    },
+    "UAV3": {
+      "center_local_ue_m_at_scale_1": [
+        0.0,
+        -0.009013633728027347,
+        -0.0005576372146606431
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.21957216328429366,
+      "source_uasset_sha256": "7a45f3c9a5f392bdee600bdc2dab21bf8fb628eeb9a14c0d3b3a177e818124af",
+      "source_uexp_sha256": "ae797d223d84a462769b1b581d0f6dcfcb48c3765e68431560b55f08d1fe71c5",
+      "selection_sha256": "6edbb4766166409429ced3cc6bbc5b79535c0743d8c99b3a89d55bcbf0eb86aa",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.15277449607849122,
+        -0.11562361717224122,
+        -0.03409541130065918
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.15277449607849122,
+        0.09759634971618653,
+        0.03298013687133789
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV3_blade_selection.npz",
+      "selection_artifact_sha256": "20389f333ff6952db6dfa5119ad5cda5aec1d0c3c554856f2fdb013f4b4e9098",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 19294,
+      "mechanical_hubs_retained": true
+    },
+    "UAV4": {
+      "center_local_ue_m_at_scale_1": [
+        0.0,
+        -9.536743172944284e-09,
+        -0.012699944972991945
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.3242707941685925,
+      "source_uasset_sha256": "f4ed942c6ec29e4499c6bc153639bd7cdaea8212bbe2bbeab26b1622bb338b1e",
+      "source_uexp_sha256": "83040e12e460408ebf2377fee5a1e792d02e8f1f50dd89ac0d64b10e5d0b89c7",
+      "selection_sha256": "c997d6694883f10b1b338225fc44fb2fcc5210448b7a4ba9c44d826353a4f1c5",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.2623023796081543,
+        -0.2623023986816406,
+        -0.0747277069091797
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.2623023796081543,
+        0.2623023796081543,
+        0.049327816963195804
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV4_blade_selection.npz",
+      "selection_artifact_sha256": "a5dd723fcd380f5cf98baba8e480fd2ac8095235670c778925f9948f360c0c8c",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 1584,
+      "mechanical_hubs_retained": true
+    },
+    "UAV5": {
+      "center_local_ue_m_at_scale_1": [
+        0.06949677467346192,
+        -0.07408640384674071,
+        0.09107118785381317
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.42417432411628436,
+      "source_uasset_sha256": "9c527b7b51feda5f00193fb5b999bd2776c4259190d56f767badb32067e0295a",
+      "source_uexp_sha256": "cc468faee070989384a3e83578cd7c37c38a5e390ad80f40e39d4e2c415fbddc",
+      "selection_sha256": "71145c926c4212e2364c5f0f48d02dec66fd31ecee0dd21ef48fc29f385cccae",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.1505254364013672,
+        -0.2860849380493164,
+        0.015513957738876344
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.28951898574829105,
+        0.13791213035583497,
+        0.16662841796875
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV5_blade_selection.npz",
+      "selection_artifact_sha256": "638923d69b34d027686e7bfc1540326af074224cede69a425ad79ccd486672b0",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 13680,
+      "mechanical_hubs_retained": true
+    },
+    "UAV6": {
+      "center_local_ue_m_at_scale_1": [
+        -0.014675016403198238,
+        -0.035428619384765644,
+        -0.09802411794662474
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.37347959062871716,
+      "source_uasset_sha256": "f5cf91f18a27f7c30d8089b054a62f28e6825ae768e18e7a7679164b83db2d65",
+      "source_uexp_sha256": "a9ed1a25ea9a030e4bd8937fa46bf468e7b7b61a3fb9aa4939f00261c642ac89",
+      "selection_sha256": "442bac6b8185af709297d618b4850abfe079c21c1f55c199f64db12926307a62",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.2597317123413086,
+        -0.28048530578613284,
+        -0.27311670303344726
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.23038167953491212,
+        0.20962806701660155,
+        0.07706846714019776
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV6_ambiguous_center_evidence.npz",
+      "selection_artifact_sha256": "f11355b2f2dc0aeb301a7fb1bc8c893abf0bc0aae2439e55e4fa05815cca1808",
+      "center_status": "certified",
+      "segmentation_status": "center_certified_mask_ambiguous",
+      "removed_blade_vertex_count": 496,
+      "mechanical_hubs_retained": true,
+      "semantic_limit": "Original low-poly aerodynamic blade-root bridge is continuous with the blades. Extending the word hub to that bridge has no unique source part boundary; no perfect manufacturer semantic mask is claimed.",
+      "center_certificate": "Every observed mechanical hub/motor is already kept. Any additional vertex subset within the measured physical hub cylinders lies inside the fixed nonrotor AABB, hence cannot change its AABB or center."
+    },
+    "UAV7": {
+      "center_local_ue_m_at_scale_1": [
+        -0.004736018180847165,
+        -0.032475724220275885,
+        0.07867337614297867
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.2635201713808908,
+      "source_uasset_sha256": "cd8e8f679c9709fec171b8e897c4cc7c714f79f0906ba2e1685c73d31b73919b",
+      "source_uexp_sha256": "d102fbbd5ce8d08ef4aba7736584cdbbaf40498b49fe1b56e27b0d2af3b9bf57",
+      "selection_sha256": "7802bcc9e58ca145bcf5b61ea87cdc1d380fe80aeff771ec31bf728f2ab7027a",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.13845064163208007,
+        -0.17830015182495118,
+        0.009570358395576477
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.12897860527038574,
+        0.11334870338439941,
+        0.14777639389038086
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV7_blade_selection.npz",
+      "selection_artifact_sha256": "834edfbbb5073bf1b274151b76d3a31fc3cad2d2758317acad2b5d4cbfce834a",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 7876,
+      "mechanical_hubs_retained": true
+    },
+    "UAV8": {
+      "center_local_ue_m_at_scale_1": [
+        1.449584960927508e-06,
+        -1.7738342285023023e-06,
+        -0.02660460948944092
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.35534770250236414,
+      "source_uasset_sha256": "10e18604b29c27d2967f6f80b5bdc3572a35e422b7d7bb2e0436441067670919",
+      "source_uexp_sha256": "cda3de8dee6257ed6fff0b7283b1e33c7b6f81cdcb7135f75490f39fd1ca57cc",
+      "selection_sha256": "cd673964fc80b2346f3a9296c7af9da8328b3dfef66d46ab7b5698c4309c5733",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.2835284805297852,
+        -0.2834962463378906,
+        -0.11729399681091308
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.28353137969970704,
+        0.2834926986694336,
+        0.06408477783203125
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV8_blade_selection.npz",
+      "selection_artifact_sha256": "301afb433d9a2be7919fcd86026c637ec43cceaa1c31672cc7baddec7e31693a",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 14223,
+      "mechanical_hubs_retained": true
+    },
+    "UAV9": {
+      "center_local_ue_m_at_scale_1": [
+        -0.010185050964355472,
+        -0.0061295890808105435,
+        -0.008777260780334473
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.19916619308465863,
+      "source_uasset_sha256": "62b65b066a5200d86bac265ed51363a92e8cff13c607315547d3ed5a8a909af4",
+      "source_uexp_sha256": "ba4f86d66d7de1d398183ac214b52ce1c39bd987728412e7bb4a9c4f077600e6",
+      "selection_sha256": "b4ec14adc326309c8ffc32e146928e12f535d1da50021fc43d5b8ed2de025577",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.20404134750366212,
+        -0.19588762283325195,
+        -0.05801643371582031
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.18367124557495118,
+        0.18362844467163086,
+        0.04046191215515137
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV9_blade_selection.npz",
+      "selection_artifact_sha256": "ebd5bccb8384b2c3cf83f252d98991f65040e8a6da5f89e093796ea4ca8239ea",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 7195,
+      "mechanical_hubs_retained": true
+    },
+    "UAV10": {
+      "center_local_ue_m_at_scale_1": [
+        0.0034231948852539024,
+        0.00737534523010254,
+        0.001224532127380374
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.18682502641300397,
+      "source_uasset_sha256": "7589dcb2240f292c435a59522dcf25df46aa9d46a4f614924ade24ed33513c10",
+      "source_uexp_sha256": "bc82184356a0819407f8c8c027aff575c0717662cb161c20dc2beffabc05eda8",
+      "selection_sha256": "207c03b419bcf50174d0719b9e1bc3cc40b2393c2145f2b25f25872f9f0708b1",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.14897549629211426,
+        -0.13870381355285644,
+        -0.039678034782409666
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.15582188606262207,
+        0.15345450401306152,
+        0.042127099037170414
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV10_blade_selection.npz",
+      "selection_artifact_sha256": "4827a8a09e66292336c2fb3bec5fd3cbaa833274edfabea4ce367240fc9e5f7b",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 17776,
+      "mechanical_hubs_retained": true
+    },
+    "UAV11": {
+      "center_local_ue_m_at_scale_1": [
+        1.237869262694924e-05,
+        9.098052978516458e-06,
+        -0.052252669036388394
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.2518181524088329,
+      "source_uasset_sha256": "8dc0e7565c8e13aaefb83b7b86ab820dcf75a5bdf04d8ec219a54234c4697cce",
+      "source_uexp_sha256": "5b6483170533d8d91887e59c97bdea753fb8a17266779f4e7c563753d59c8915",
+      "selection_sha256": "d39856f469c244d87081d7d0a79997914b58acc6ff637654f98c3f94c7ac05ad",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.12081918716430665,
+        -0.12081917762756347,
+        -0.11323797225952148
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.12084394454956054,
+        0.1208373737335205,
+        0.00873263418674469
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV11_blade_selection.npz",
+      "selection_artifact_sha256": "e696871ffbb678c37737b620c20c47860553b0633f99eb303ca70eb3857eccbd",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 7206,
+      "mechanical_hubs_retained": true
+    },
+    "UAV12": {
+      "center_local_ue_m_at_scale_1": [
+        0.0,
+        0.0,
+        -0.02988425612449646
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.26244237027923073,
+      "source_uasset_sha256": "3853c8dd234ab29c93a7b01d8f0f0fd12e25dbb916764f3154bf88cee4ce5e02",
+      "source_uexp_sha256": "bcf6e26added1d116195d4076b10c4da808344fab354f4cbcd3999d7fc8fdd24",
+      "selection_sha256": "e15059740e7102259237497e414f0685fc2594a723cc708ac5182e6300c7bd39",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.21374916076660155,
+        -0.21374916076660155,
+        -0.08650924682617188
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.21374916076660155,
+        0.21374916076660155,
+        0.026740734577178956
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV12_blade_selection.npz",
+      "selection_artifact_sha256": "d5d964dd11ae448ae59e03934e059a44fa7d0b39d1cc6a5b5a8a9fc427303039",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 27779,
+      "mechanical_hubs_retained": true
+    },
+    "UAV13": {
+      "center_local_ue_m_at_scale_1": [
+        0.0,
+        -1.3446807861222654e-06,
+        -0.031273164749145516
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.24449655416914434,
+      "source_uasset_sha256": "422ac837912f8f8e1053341ecd1b239d1a30c816627bb772c99d089dde9270dc",
+      "source_uexp_sha256": "691cf9164663e5ec4435df91709eded37eee20ac22b44cd33a3a8bba945ce1fc",
+      "selection_sha256": "94ef0ff9066f6d1f8b63c3178c8b6b8c0f340c777f77e47e3ec8a654c06ba3a9",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.23534603118896485,
+        -0.2353453254699707,
+        -0.12360526084899903
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.23534603118896485,
+        0.23534263610839845,
+        0.06105893135070801
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV13_blade_selection.npz",
+      "selection_artifact_sha256": "bd06d94afe555516b27a64fcc913a21452796a5f40c61b010217926ffff7baad",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 42438,
+      "mechanical_hubs_retained": true
+    },
+    "UAV14": {
+      "center_local_ue_m_at_scale_1": [
+        0.017310924530029304,
+        -0.10430527463555336,
+        -0.02434082746505737
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.2518651381058473,
+      "source_uasset_sha256": "a5f4fcd4ed6cf6e834a4f676fdc88c3432f36228b49882af85bbaaf07cbea6f6",
+      "source_uexp_sha256": "8e062741b5f24d31c63e02160ecf6ee2210497d2e88af7bce68f599c548a0fe0",
+      "selection_sha256": "3f34a26921f8a4416f8d8807cf1b8fb6cd13d758b239b9793bd081eb793948b1",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.21679742813110353,
+        -0.2115616226196289,
+        -0.08317659378051757
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.25141927719116214,
+        0.002951073348522186,
+        0.034494938850402834
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV14_blade_selection.npz",
+      "selection_artifact_sha256": "b215b9aa1c8bc9383108de917ec67ce5c35b00ecca0e39b72acee33bb7f77e2c",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 1696,
+      "mechanical_hubs_retained": true
+    },
+    "UAV15": {
+      "center_local_ue_m_at_scale_1": [
+        0.0,
+        0.0,
+        -0.035056533813476565
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.3074576091012367,
+      "source_uasset_sha256": "d11855165620fb1c2694ed8a0c5fea8ad1c419096df333b327ca4b94863f01c2",
+      "source_uexp_sha256": "4519320b64bc2249138d5c6d9fbc11e2570531a1f60810dc3e64bc97a00f2d4c",
+      "selection_sha256": "13098198b53b2289b6d7c5353c04860fa1e3a607ba284dd249eb383c9994f780",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.3,
+        -0.3,
+        -0.1424827003479004
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.3,
+        0.3,
+        0.07236963272094726
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV15_blade_selection.npz",
+      "selection_artifact_sha256": "e143ca40970db3f492b924905501d9cf302578b1240bde458bf0dd64092e94f0",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 19608,
+      "mechanical_hubs_retained": true
+    },
+    "UAV16": {
+      "center_local_ue_m_at_scale_1": [
+        0.0,
+        0.0,
+        0.01489763617515564
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.23193890446319448,
+      "source_uasset_sha256": "b9fb556ad354e40aa3fe27eaf9da6e1063e3c98498174b86fa1adf603c388bab",
+      "source_uexp_sha256": "446fad2a3c4be24e8bb577f1d598dd30d8282ce45f7085589d9e23bf10d177d8",
+      "selection_sha256": "7936cf8b716bcc3046b6000554d8396c35193200f6ce42fc7aa2a20de5e1903d",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.23158662796020507,
+        -0.23158662796020507,
+        -0.030512702465057374
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.23158662796020507,
+        0.23158662796020507,
+        0.060307974815368655
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV16_blade_selection.npz",
+      "selection_artifact_sha256": "34456f23f09358723dc1cb4814580b3385a98046eb2cda862fbaa8a49737c9da",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 9784,
+      "mechanical_hubs_retained": true
+    },
+    "UAV17": {
+      "center_local_ue_m_at_scale_1": [
+        0.022500000000000006,
+        -0.11099999427795411,
+        -0.0037500071525573726
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.37511981791545945,
+      "source_uasset_sha256": "1e4c39be52d151dd4cb56579e6f6551f7c498a583458a51576f310691307da5f",
+      "source_uexp_sha256": "b740e1b0c7aa292feb573d29e0866d1e4daf170a53d359aa984ce43da29e8f79",
+      "selection_sha256": "93b64f412cbc9b8b57436b8bb68c47fa4157cf6076e0d6b783fe5756db079fbd",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.2404868507385254,
+        -0.411500244140625,
+        -0.05400002956390381
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.2854868507385254,
+        0.1895002555847168,
+        0.046500015258789065
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV17_blade_selection.npz",
+      "selection_artifact_sha256": "d1aab37d8e87bd1e81e5eeed67b9dc547a967c4b80201e99037419cbfe111df4",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 15503,
+      "mechanical_hubs_retained": true
+    },
+    "UAV18": {
+      "center_local_ue_m_at_scale_1": [
+        0.0,
+        0.0,
+        -0.06637464523315428
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.32080847889072917,
+      "source_uasset_sha256": "b40f8e8cd1bbce6b322c9452b4861abc04dd2d1ed2ab3f4b4e62fa7b54718c8a",
+      "source_uexp_sha256": "f6de79f82df76352189215bc118d26e74d3d02f0c71072fedb1cc1c4791c0a74",
+      "selection_sha256": "16a3c04119ccdef2c6d50cdfcc54da22d640b9d4514db3758e3740da050818e7",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.25017135620117187,
+        -0.25017135620117187,
+        -0.18274929046630858
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.25017135620117187,
+        0.25017135620117187,
+        0.05
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV18_blade_selection.npz",
+      "selection_artifact_sha256": "1bf1d4f5310be4c4013fc70463fcf87e3d839ab7e0508898f0842cc1f2b51146",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 0,
+      "mechanical_hubs_retained": true,
+      "note": "Original production mesh has no aerodynamic blade surfaces; no source vertices removed"
+    },
+    "UAV19": {
+      "center_local_ue_m_at_scale_1": [
+        -0.11257540702819825,
+        0.23681064009666444,
+        -0.08776570320129395
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.3989225243021216,
+      "source_uasset_sha256": "8f33c2b9c045273f64eab0fb3f0286f07999c81569fad596a94c6bb1a5752f57",
+      "source_uexp_sha256": "7e64276fa26511d7139f374e85cbad537b6f936e78f08f6d05b43421dab0da37",
+      "selection_sha256": "ac98b8ea6f5768423cbf92ae1ec310faee39f9dfdf04c92ce8cf70c57ac10a30",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.40785179138183597,
+        -0.022269184589385985,
+        -0.2397599220275879
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.18270097732543947,
+        0.49589046478271487,
+        0.064228515625
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV19_blade_selection.npz",
+      "selection_artifact_sha256": "7e0b70360f1c8b67de2b0278bbd12b89467f4ea3c493d3d8c73bb062f0f42476",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 27603,
+      "mechanical_hubs_retained": true
+    },
+    "UAV20": {
+      "center_local_ue_m_at_scale_1": [
+        0.0,
+        -9.536743172944284e-09,
+        0.015791392326354983
+      ],
+      "full_mesh_radius_about_center_m_at_scale_1": 0.29850466617656385,
+      "source_uasset_sha256": "4cba607dca69b323d6e33108c4f7d13d6d9ba2974a856a15a52f6b2f834d4fe7",
+      "source_uexp_sha256": "cadd19bea993af6438bf726f0aacdfaeb9d4106992c1852292775dad59d4186b",
+      "selection_sha256": "154154e03341fe8b4b8473e9390bcabb77c432b6ee6edd933bbce54ab61fb24b",
+      "retained_bounds_min_ue_m_at_scale_1": [
+        -0.2651930236816406,
+        -0.26519304275512695,
+        -0.04783573150634766
+      ],
+      "retained_bounds_max_ue_m_at_scale_1": [
+        0.2651930236816406,
+        0.2651930236816406,
+        0.07941851615905762
+      ],
+      "selection_artifact": "assets/uav_reference_centers/UAV20_blade_selection.npz",
+      "selection_artifact_sha256": "74145dbdc4932b9c238d0e4880ddaa48091d1e189a1bfffb8320c634cf9fc276",
+      "center_status": "certified",
+      "segmentation_status": "certified_blade_selection",
+      "removed_blade_vertex_count": 10127,
+      "mechanical_hubs_retained": true
+    }
+  }
+}

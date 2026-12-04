@@ -1,0 +1,4 @@
+notify = []
+
+[mcp_servers.node_repl]
+enabled = false

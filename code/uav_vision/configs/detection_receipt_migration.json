@@ -1,0 +1,40 @@
+{
+  "previous_configuration": {
+    "method": "rgb_motion_surplus_confirmation_v5",
+    "enabled": true,
+    "window": 3,
+    "max_gap": 1,
+    "min_radius_px": 16.0,
+    "radius_box_diagonals": 1.0,
+    "max_size_ratio": 2.5,
+    "motion_width": 640,
+    "min_motion_inliers": 10,
+    "min_motion_fraction": 0.4,
+    "boundary_policy": "preserve_first",
+    "uncertain_motion_policy": "preserve",
+    "labels_used": false,
+    "source_sha256": "40092d8d87f1e1e34a2ed742fe2cc1eb5f259f6c0fa20d5c43647371ef6ecb71",
+    "unmatched_policy": "confirm_only_surplus_after_all_established_matched",
+    "confirmation_frames": 2,
+    "confirmed_max_gap": 1,
+    "duplicate_center_px": 12.0,
+    "duplicate_iou": 0.2,
+    "execution_mode": "integrated",
+    "association_direction": "past_only",
+    "lookahead_frames": 0,
+    "history_frames": 2,
+    "maximum_buffer_frames": 3,
+    "stream_sha256": "7d3e0445e190e70881a9cfaa10e4b114e855151ae62948eed2de87283afba6f4",
+    "tracking": {
+      "method": "motion_size_hungarian_v1",
+      "max_missed_frames": 2,
+      "source_sha256": "9f9322206466558ec0399483fde2c1ee48395cfbae13d245d9300c6113ffa09c"
+    }
+  },
+  "current_sources": {
+    "online_detection.py": "71d9b6722d5769120bc2d341bf500c1a8f80b2ff1d30b5170b124ca9db833089",
+    "temporal_filter.py": "40092d8d87f1e1e34a2ed742fe2cc1eb5f259f6c0fa20d5c43647371ef6ecb71",
+    "tracking.py": "9f9322206466558ec0399483fde2c1ee48395cfbae13d245d9300c6113ffa09c"
+  },
+  "reason": "Same v5 temporal rules; shared ROI/source-path serialization added later"
+}

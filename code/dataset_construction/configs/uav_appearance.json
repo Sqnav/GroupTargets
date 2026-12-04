@@ -1,0 +1,153 @@
+{
+  "enabled": false,
+  "profile": "original_black",
+  "scene_script": "/data7/ysq/GroupTargets/code/dataset_construction/assets/original_city10/launch",
+  "patch_pak": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAVAppearance_P.pak",
+  "patch_pak_sha256": "5a471c9b43530c32b7461051956cee86b0c3b4fd6e134e098087fd39b05ed159",
+  "assets": {
+    "UAV1": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV1/atlas.png",
+      "sha256": "287d3c0765f5703ec909c838172d8905c27b60d5681af114ed8c628424903998",
+      "bounding_radius_m_at_scale_1": 0.38496479392051697,
+      "description": "DJI灰黑基础，仅顶部盒子恢复V1橙色",
+      "approved_version": "uav1_dji_orange_20261105"
+    },
+    "UAV2": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV2/atlas.png",
+      "sha256": "5557c08445d4c44d26e247be6f5c6d1849791a9ba8d59f73b3793aca65d8cf3d",
+      "bounding_radius_m_at_scale_1": 0.43815553188323975,
+      "description": "PDF复原版基础，红色适度调暗",
+      "approved_version": "uav2_red_darker_20261105"
+    },
+    "UAV3": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV3/atlas.png",
+      "sha256": "2c4d6ba799616614df724734c6a4ec6e51f715787a19493314dba80571867766",
+      "bounding_radius_m_at_scale_1": 0.21925073862075806,
+      "description": "航拍中灰：中灰机身、深灰结构、浅灰盖板与黑色桨叶",
+      "approved_version": "dji"
+    },
+    "UAV4": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV4/atlas.png",
+      "sha256": "140b084a21c324fc5b7005aff2cd98e3be83e878aaa6b1b0d515dfeea74e0b55",
+      "bounding_radius_m_at_scale_1": 0.32315078377723694,
+      "description": "石墨深灰结构、灰色主壳、较浅灰盖板与黑色桨叶",
+      "approved_version": "dji"
+    },
+    "UAV5": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV5/atlas.png",
+      "sha256": "b4118261b2ffcb5328d0fa5aab095452a418fc692302772d9ef3ee018775c50d",
+      "bounding_radius_m_at_scale_1": 0.5431995987892151,
+      "description": "V1基础修复版，白色机壳稍加灰，橙色与深色结构保留",
+      "approved_version": "uav5_v1_lightgray_20261105"
+    },
+    "UAV6": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV6/atlas.png",
+      "sha256": "a01e3db59e508e70b610422550e5ac75c30ab8aae5dc82177fd2aa696d2e1fea",
+      "bounding_radius_m_at_scale_1": 0.37980949878692627,
+      "description": "采用用户指定视频对应的V3 DJI灰黑版",
+      "approved_version": "dji"
+    },
+    "UAV7": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV7/atlas.png",
+      "sha256": "624a86322b2da593e2eac665c15395686ff13fb17bfd468afc8a1da11c449a02",
+      "bounding_radius_m_at_scale_1": 0.31508302688598633,
+      "description": "采用用户指定的V3 DJI灰黑版，起落架保持该版原样",
+      "approved_version": "dji"
+    },
+    "UAV8": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV8/atlas.png",
+      "sha256": "d682c29f780858e850cc23e94ded71c022ee2adf13894565f3fae2f4a1500ab5",
+      "bounding_radius_m_at_scale_1": 0.3532768189907074,
+      "description": "采用用户指定视频对应的V1基础修复版",
+      "approved_version": "repair_v4"
+    },
+    "UAV9": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV9/atlas.png",
+      "sha256": "55bc3c1e29c40aa1883d7bc2e0b9235430efdbe51553526242a45c50ca42b951",
+      "bounding_radius_m_at_scale_1": 0.20798513293266296,
+      "description": "V1原配色，全部白框架及支脚换成UAV9 DJI版灰色，中央橙色保留",
+      "approved_version": "uav9_v1_gray_frame_20261105"
+    },
+    "UAV10": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV10/atlas.png",
+      "sha256": "099aac49a96a8a9f8a4043449073540ddc0d70bbf92f3b3cc3c9d4a3c36876dc",
+      "bounding_radius_m_at_scale_1": 0.19430823624134064,
+      "description": "采用用户指定视频对应的V4 PDF复原版：银色主体与护圈外侧、黑内壁/下壳、金属轴部和黑桨",
+      "approved_version": "pdf_restore"
+    },
+    "UAV11": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV11/atlas.png",
+      "sha256": "e08a5b928d4c444e92f9eca88fcd9e335e5985c16862bc4f829c752a0d798698",
+      "bounding_radius_m_at_scale_1": 0.24721193313598633,
+      "description": "用户最终选择指定视频对应的V3 DJI灰黑版",
+      "approved_version": "dji"
+    },
+    "UAV12": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV12/atlas.png",
+      "sha256": "c10119ab7b0dfe025c130cc0a6c757852b433b8a029374dfd216db4545d7af7a",
+      "bounding_radius_m_at_scale_1": 0.25921833515167236,
+      "description": "采用用户指定视频对应的V4 PDF复原版：蓝色上壳、黑色下壳与支腿、顶部黑圆及白色轮廓",
+      "approved_version": "pdf_restore"
+    },
+    "UAV13": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV13/atlas.png",
+      "sha256": "d682c29f780858e850cc23e94ded71c022ee2adf13894565f3fae2f4a1500ab5",
+      "bounding_radius_m_at_scale_1": 0.23606418073177338,
+      "description": "采用用户指定视频对应的V1基础修复版",
+      "approved_version": "repair_v4"
+    },
+    "UAV14": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV14/atlas.png",
+      "sha256": "2c6022109f2aabef47d159903ba87f12f83f405f400b4c2c6339c44f189a7827",
+      "bounding_radius_m_at_scale_1": 0.3222459852695465,
+      "description": "采用用户指定视频对应的V3 DJI灰黑版",
+      "approved_version": "dji"
+    },
+    "UAV15": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV15/atlas.png",
+      "sha256": "5906f7b824546566a6fcf2ba69b11df6efcfd28bd580451ec03062e343a6e2f6",
+      "bounding_radius_m_at_scale_1": 0.3053461015224457,
+      "description": "采用用户指定视频对应的V3 DJI 灰黑版",
+      "approved_version": "dji"
+    },
+    "UAV16": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV16/atlas.png",
+      "sha256": "7715e369e9d8a3273513067872a2b145fdd25707aef9bfa5c22a1fd7fd04061d",
+      "bounding_radius_m_at_scale_1": 0.23451831936836243,
+      "description": "采用用户指定视频对应的V3 DJI 灰黑版",
+      "approved_version": "dji"
+    },
+    "UAV17": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV17/atlas.png",
+      "sha256": "d682c29f780858e850cc23e94ded71c022ee2adf13894565f3fae2f4a1500ab5",
+      "bounding_radius_m_at_scale_1": 0.44627657532691956,
+      "description": "采用用户指定视频对应的V1 基础修复版",
+      "approved_version": "repair_v4"
+    },
+    "UAV18": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV18/atlas.png",
+      "sha256": "1a779f53ba94e8b7c70995c4a234a2cb533db78bfed1e10f8c3824ce9c45fc44",
+      "bounding_radius_m_at_scale_1": 0.3089951276779175,
+      "description": "采用用户指定视频对应的V4 PDF 复原版",
+      "approved_version": "pdf_restore"
+    },
+    "UAV19": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV19/atlas.png",
+      "sha256": "d682c29f780858e850cc23e94ded71c022ee2adf13894565f3fae2f4a1500ab5",
+      "bounding_radius_m_at_scale_1": 0.6102882027626038,
+      "description": "采用用户指定视频对应的V1 基础修复版",
+      "approved_version": "repair_v4"
+    },
+    "UAV20": {
+      "texture": "/data7/ysq/GroupTargets/results/workspace_inputs/data/dataset_construction/assets/uav_appearance/UAV20/atlas.png",
+      "sha256": "b0106f87822921e1e2f8bb2321449513414f3cf883f736c70cc70eaed132f6c4",
+      "bounding_radius_m_at_scale_1": 0.30185213685035706,
+      "description": "采用用户指定视频对应的V3 DJI 灰黑版",
+      "approved_version": "dji"
+    }
+  },
+  "positions_rotors_collision_unchanged": true,
+  "properties_applied": [],
+  "reference": "original City10 base pak materials; no palette replacement",
+  "mode": "original_black"
+}

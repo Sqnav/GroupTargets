@@ -1,0 +1,162 @@
+{
+  "bandwidth_hz": 32000000.0,
+  "carrier_hz": 4900000000.0,
+  "frame_interval_s": 1.0,
+  "iq_shape": [
+    40,
+    128,
+    16,
+    16
+  ],
+  "observer_detectability": {
+    "doppler_gate_hz": 10.0,
+    "enabled": true,
+    "front_policy": "ideal_two_sided",
+    "geometry": {
+      "position_reference": "observer_body_origin",
+      "rf_instrument": {
+        "bandwidth_hz": 32000000.0,
+        "carrier_hz": 4900000000.0,
+        "frame_interval_s": 1.0,
+        "iq_shape": [
+          40,
+          128,
+          16,
+          16
+        ],
+        "pulse_interval_s": 0.0025
+      },
+      "risk_frame_count": 3,
+      "risk_interpretation": "joint normalized R/circular-Doppler/array-yz direction-cosine proximity; ranking only",
+      "scope": "all_frames_and_all_CPI_pulses",
+      "version": "observer_body_cpi_geometry_v1"
+    },
+    "mode": "diagnostic_all_frames",
+    "motion_model": "exact_constant_velocity_cpi",
+    "planning_margin_m": 0.05,
+    "position_gate_m": 5.0,
+    "processing_options": {
+      "angle_peak_drop_db": 8.0,
+      "display_dynamic_range_db": 40.0,
+      "evaluation_gate_m": 5.0,
+      "max_candidates": 32,
+      "min_snr_db": 14.0,
+      "rd_peak_drop_db": 24.0,
+      "spatial_oversampling": 8
+    },
+    "require_all_frames": true,
+    "require_forward_observer": true,
+    "require_single_fixed_station": true,
+    "require_unambiguous_observer_range": true,
+    "required": false,
+    "version": "observer_fft_physical_match_v1"
+  },
+  "pulse_interval_s": 0.0025,
+  "radar_dataset_policy": "unconstrained_detection_v1",
+  "range_separation": {
+    "diagnostic_scope": "all_frames",
+    "enabled": false,
+    "gate_source_sha256": "1eb25da59f8251b5a30d3301e21f6b824f8dd3d88f6a514d91f80f3d01170942",
+    "local_refinement_trials": 0,
+    "min_peak_separation_bins": 1.5,
+    "min_snr_db": 14.0,
+    "min_valley_db": 1.0,
+    "peak_count_rule": "partial_range_peaks_v1",
+    "peak_drop_db": 12.0,
+    "range_oversampling": 4,
+    "required": false,
+    "search_azimuth_step_deg": 2.0,
+    "search_group_height_offsets_m": [
+      0.0,
+      -50.0,
+      50.0
+    ],
+    "search_heading_offsets_deg": [
+      0.0,
+      -30.0,
+      30.0,
+      -60.0,
+      60.0
+    ],
+    "search_margins_m": [
+      150.0,
+      300.0,
+      600.0,
+      900.0,
+      1200.0,
+      1500.0,
+      1800.0,
+      2000.0
+    ],
+    "truth_gate_bins": 1.0,
+    "validation_frame_limit": null
+  },
+  "reference_range_m": 500.0,
+  "relative_rcs": 1.0,
+  "seed": 20261110,
+  "snr_db": 10.0,
+  "station_sampling_policy": {
+    "all_scatterer_azimuth_limit_deg": 85.0,
+    "camera_station_angle_bins_deg": [
+      [
+        0.0,
+        60.0
+      ],
+      [
+        60.0,
+        120.0
+      ],
+      [
+        120.0,
+        180.0
+      ]
+    ],
+    "frame_scope": "all_saved_frame_centers",
+    "group_center_azimuth_deg": [
+      -60.0,
+      60.0
+    ],
+    "group_center_range_m": [
+      50.0,
+      500.0
+    ],
+    "off_axis_bins_deg": [
+      [
+        -60.0,
+        -20.0
+      ],
+      [
+        -20.0,
+        20.0
+      ],
+      [
+        20.0,
+        60.0
+      ]
+    ],
+    "range_bins_m": [
+      [
+        50.0,
+        200.0
+      ],
+      [
+        200.0,
+        350.0
+      ],
+      [
+        350.0,
+        500.0
+      ]
+    ],
+    "stratum_scope": "first_frame",
+    "version": "balanced_relative_geometry_v1",
+    "view_angle_reference": "group_center_to_camera_and_station"
+  },
+  "station_defaults": {
+    "position_ned_m": null,
+    "heading_deg": 0.0,
+    "auto_margin_m": 200.0,
+    "auto_height_m": 50.0
+  },
+  "stations": {}
+}

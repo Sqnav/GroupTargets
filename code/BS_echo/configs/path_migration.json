@@ -1,0 +1,5 @@
+{
+  "previous_sha": "7a218b6662c7a7231174c7d0d7ad73ff3b1d216ee96895aa8fa62710e222457d",
+  "current_sha": "de530569062360acf7429999ab4088faee95564753b8c884af83a2af2de7ec53",
+  "reason": "Output/cache directory relocation only; numerical RF processing unchanged"
+}

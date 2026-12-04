@@ -1,0 +1,17 @@
+{
+  "data_root": "/data7/ysq/GroupTargets/data",
+  "detector_weights": "/data7/ysq/GroupTargets/results/uav_vision/detection/training/dinov3_fpn_uav/best.pt",
+  "output": "/data7/ysq/GroupTargets/results/uav_vision/localization/training",
+  "confidence": 0.8,
+  "match_iou": 0.5,
+  "seed": 20261202,
+  "epochs": 50,
+  "batch_per_gpu": 512,
+  "learning_rate": 0.001,
+  "weight_decay": 0.0001,
+  "huber_delta_m": 5.0,
+  "lambda_huber": 1.0,
+  "lambda_nll": 0.1,
+  "sigma_floor_m": 0.1,
+  "split_manifest": "/data7/ysq/GroupTargets/code/uav_vision/configs/dataset_split.json"
+}

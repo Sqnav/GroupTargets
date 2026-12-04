@@ -1,0 +1,77 @@
+{
+  "frame_interval_s": 1.0,
+  "carrier_hz": 4900000000.0,
+  "bandwidth_hz": 32000000.0,
+  "pulse_interval_s": 0.0025,
+  "iq_shape": [
+    40,
+    128,
+    16,
+    16
+  ],
+  "reference_range_m": 500.0,
+  "relative_rcs": 1.0,
+  "snr_db": 10.0,
+  "seed": 20261110,
+  "station_defaults": {
+    "position_ned_m": null,
+    "heading_deg": 0.0,
+    "auto_margin_m": 200.0,
+    "auto_height_m": 50.0
+  },
+  "range_separation": {
+    "min_peak_separation_bins": 1.5,
+    "min_valley_db": 1.0,
+    "peak_drop_db": 12.0,
+    "min_snr_db": 14.0,
+    "truth_gate_bins": 1.0,
+    "search_azimuth_step_deg": 2.0,
+    "search_margins_m": [
+      150.0,
+      300.0,
+      600.0,
+      900.0,
+      1200.0,
+      1500.0,
+      1800.0,
+      2000.0
+    ],
+    "search_group_height_offsets_m": [
+      0.0,
+      -50.0,
+      50.0
+    ],
+    "range_oversampling": 4,
+    "local_refinement_trials": 0,
+    "search_heading_offsets_deg": [
+      0.0,
+      -30.0,
+      30.0,
+      -60.0,
+      60.0
+    ],
+    "enabled": true,
+    "peak_count_rule": "partial_range_peaks_v1",
+    "gate_source_sha256": "1eb25da59f8251b5a30d3301e21f6b824f8dd3d88f6a514d91f80f3d01170942",
+    "validation_frame_limit": 5
+  },
+  "observer_detectability": {
+    "enabled": true,
+    "version": "observer_fft_physical_match_v1",
+    "position_gate_m": 5.0,
+    "doppler_gate_hz": 10.0,
+    "front_policy": "ideal_two_sided",
+    "motion_model": "exact_constant_velocity_cpi",
+    "require_all_frames": true,
+    "processing_options": {
+      "min_snr_db": 14.0,
+      "rd_peak_drop_db": 24.0,
+      "angle_peak_drop_db": 8.0,
+      "max_candidates": 32,
+      "spatial_oversampling": 8,
+      "display_dynamic_range_db": 40.0,
+      "evaluation_gate_m": 5.0
+    }
+  },
+  "stations": {}
+}

@@ -1,0 +1,32 @@
+{
+  "top_ranked_fraction": 0.6,
+  "local_seed_count": 8,
+  "local_position_scales_m": [
+    0.15,
+    1.0,
+    5.0,
+    20.0,
+    50.0
+  ],
+  "local_heading_max_deg": 15.0,
+  "candidate_pool_min": 128,
+  "candidate_pool_max": 1200,
+  "candidate_pool_factor": 2.0,
+  "coarse_grid_side": 7,
+  "legacy_ring_fraction": 0.1,
+  "headings_per_site": 3,
+  "site_diversity_m": 12.0,
+  "quick_wave_size": 24,
+  "global_far_limit": 128,
+  "global_near_limit": 384,
+  "full_audits_per_wave": 4,
+  "noisy_candidate_budget": 2,
+  "near_failed_fraction": 0.2,
+  "near_valley_margin_db": -1.5,
+  "far_valley_margin_db": -5.0,
+  "station_route_attempts": 128,
+  "station_routes_per_site": 2,
+  "relative_scan_candidates": 64,
+  "relative_layout_seeds": 8,
+  "local_route_trials": 8
+}

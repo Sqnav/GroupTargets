@@ -1,0 +1,20 @@
+{
+  "architecture": "dinov3_vits16_fpn_fasterrcnn_v1",
+  "data_root": "/data7/ysq/GroupTargets/data",
+  "output": "/data7/ysq/GroupTargets/results/uav_vision/detection/training/dinov3_fpn_uav",
+  "expected_episodes": 1000,
+  "seed": 20261120,
+  "epochs": 30,
+  "batch_per_gpu": 8,
+  "frames_per_episode_per_epoch": 16,
+  "workers_per_gpu": 4,
+  "min_size": 720,
+  "max_size": 1280,
+  "head_lr": 0.0002,
+  "backbone_lr": 1e-05,
+  "weight_decay": 0.0001,
+  "warmup_steps": 500,
+  "gradient_clip": 5.0,
+  "gpus": "auto",
+  "split_manifest": "/data7/ysq/GroupTargets/code/uav_vision/configs/dataset_split.json"
+}
