@@ -78,12 +78,13 @@ def summary_plots(destination,metrics,results):
 def write_report(destination,metrics,scope,config,results,plots=True):
     destination=Path(destination);atomic_json(destination/'metrics.json',metrics)
     with (destination/'feature_statistics.csv').open('w',newline='') as f:
-        writer=csv.writer(f);writer.writerow(['window','split','feature','near_count','near_mean','near_std','far_count','far_mean','far_std','ordered_pair_count','higher_is_closer_credit','tie_fraction'])
+        writer=csv.writer(f);writer.writerow(['window','split','feature','near_count','near_mean','near_std','far_count','far_mean','far_std','ordered_pair_count','predeclared_direction','score_transform','predeclared_direction_credit','tie_fraction','spearman_member_count','mean_signed_spearman_raw_feature_vs_abs_error','mean_absolute_within_member_spearman'])
         for window,groups in metrics['by_window_and_split'].items():
             for split,r in groups.items():
                 for name,entry in r['feature_statistics'].items():
                     a=entry['groups']['within_depth_tolerance'];b=entry['groups']['outside_depth_tolerance']
-                    writer.writerow([window,split,name,a['count'],a['mean'],a['std'],b['count'],b['mean'],b['std'],entry['pair_count'],entry['higher_is_closer_credit'],entry['tied_feature_pair_fraction']])
+                    rho=entry['spearman']
+                    writer.writerow([window,split,name,a['count'],a['mean'],a['std'],b['count'],b['mean'],b['std'],entry['pair_count'],entry['predeclared_direction'],entry['score_transform'],entry['predeclared_direction_credit'],entry['tied_feature_pair_fraction'],rho['member_count'],rho['mean_signed_rho'],rho['mean_absolute_rho']])
     lines=['# D2：成员条件化雷达查询诊断','',
         f"范围：{len(scope['episodes'])} 段，{metrics['unique_physical_frames']} 个独立物理帧，{scope['frame_window_tasks']} 个帧/窗任务。两种窗分别统计，同一回波不作为两次独立观测。",'',
         '## 诊断边界','',
@@ -91,7 +92,7 @@ def write_report(destination,metrics,scope,config,results,plots=True):
         '成员框复用视觉模块的 IoU Hungarian 匹配，不把 Track ID 当作 GT ID，不用三维近邻选择有利标签。',
         f"匹配 IoU 阈值 {config['match_iou']}；深度真值为 (p_GT-o)·d。未匹配 GT 在全 GT 覆盖率中计为失败，误检另行统计。",'',
         f"上游 sigma 状态：{', '.join(metrics['uncertainty_status'])}；Doppler 物理轴标记：{metrics['physical_velocity_axis_verified']}。sigma 范围是提案范围，不自动解释为校准置信区间。",'',
-        'TRAIN 包含冻结视觉模型见过的训练数据；验证集独立列出。划分使用现行 episode 级 split manifest，TEST 不用于本轮开发。','',
+        'TRAIN 包含冻结视觉模型见过的训练数据；验证集独立列出。保持现行 TRAIN/Validation episode 划分，不新增数据集划分。','',
         '## D2.1 候选覆盖率','',
         '| 窗 | 划分 | GT数 | 匹配数 | 区间覆盖/有效匹配 | 区间覆盖/全GT | 离散候选≤1m/全GT | 最近候选深度MAE(m) | P95(m) |',
         '|---|---|---:|---:|---:|---:|---:|---:|---:|']
@@ -115,23 +116,47 @@ def write_report(destination,metrics,scope,config,results,plots=True):
         '速度有效时按 t[p]=p·PRI 预测 40 个脉冲位置，构造局部四维窗的并集，并实际读取 HDF5 混合功率；复用既有 RadarVolume，不重做 FFT、不训练观察机检测器。',
         '第一帧缺少历史速度时，保留位置查询与全 Doppler 搜索，明确 cpi_valid=false；不把零速度当作已知运动，不宣称已经覆盖未知的 CPI 轨迹。',
         'RF 点已是光心，姿态不再重复施加安装偏移；未引入姿态相关 RCS 模型。observer_reference 仅用于单列的事后参考窗和导航误差诊断。','',
-        '| 窗 | 划分 | 有效CPI预测帧 | 仅位置帧 | 候选与观察机支持区域相交比例 | 参考CPI区域平均召回 |',
-        '|---|---|---:|---:|---:|---:|']
+        '| 窗 | 划分 | 有效CPI预测帧 | 仅位置帧 | 候选与观察机支持区域相交比例 | 参考CPI区域平均召回 | 导航位置误差均值(m) | 导航速度误差均值(m/s) |',
+        '|---|---|---:|---:|---:|---:|---:|---:|']
     for window,groups in metrics['by_window_and_split'].items():
         for split,r in groups.items():
             c=r['counts'];recall=r['statistics'].get('observer_CPI_region_recall',{}).get('mean')
-            lines.append(f"|{window}|{split}|{c.get('observer_cpi_valid_frames',0)}|{c.get('observer_position_only_frames',0)}|{percent(r['observer_geometric_overlap_rate'])}|{percent(recall)}|")
+            position=r['statistics'].get('observer_navigation_position_error_m',{}).get('mean')
+            velocity=r['statistics'].get('observer_navigation_velocity_error_m_s',{}).get('mean')
+            lines.append(f"|{window}|{split}|{c.get('observer_cpi_valid_frames',0)}|{c.get('observer_position_only_frames',0)}|{percent(r['observer_geometric_overlap_rate'])}|{percent(recall)}|{number(position)}|{number(velocity)}|")
     lines+=['','这里的影响比例是潜在空间支持重叠，不是观察机能量占比。混合 IQ 的功率包含相干交叉项，窗口外旁瓣也可能影响成员；仅由这些混合功率不能识别独立观察机贡献。',
-        '参考 CPI 区域召回仅比较离线 observer_reference 几何窗，并非实际独立回波支持的检测召回。观察机产物另存近场风险与 support_certified=false；原生窗不是经过校准的物理支持保证。','',
+        '参考 CPI 区域召回仅比较离线 observer_reference 几何窗，并非实际独立回波支持的检测召回。观察机产物另存近场风险与 support_certified=false；原生窗不是经过校准的物理支持保证。',
+        '导航输入是仿真记录的相机位姿，不代表已建模真实机载导航噪声。速度误差反映过去帧因果差分与仿真参考速度之间的差异；完整分位数另存 metrics.json。','',
         '## D2.5 证据区分能力','',
-        '固定以功率、均值、能量、峰值对比度和插值功率的较大值做离线排序；不使用 GT 拟合分数或选择特征方向。最高分并列时平均计算正确率和误差，避免通过 argmax 的首项顺序伪造增益。',
-        '24 维特征全部输出近/远候选统计和成员内成对排序一致性；分数相同记 0.5 信用。常数特征的结果会落在无区分能力的基线附近。','',
+        '默认以功率、均值、能量和峰值对比度的较大值做离线排序。Doppler 未验收时屏蔽插值功率与插值权重，不将速度假设暗中带入候选排序。最高分并列时平均计算正确率和误差。',
+        '24 维特征采用预先写入配置的方向和变换：偏移取绝对值后较小更好，离散程度较小更好，方向 0 表示不作单调性假设；不从验证集选择符号。固定方向的成对信用中，分数相同记 0.5。',
+        '另算每个成员内部至少三个有效候选的原始特征—绝对深度误差 Spearman ρ，汇总有符号均值和 |ρ| 均值。正 ρ 表示原始特征随误差增大；|ρ| 只描述单调关系强度。五候选的 |ρ| 可能因偶然性偏大，不能单独作为显著性证据。','',
         '| 窗 | 划分 | 固定分数 | 有效成员 | 最近GT候选Top1信用 | 同集合随机信用 | 期望绝对深度误差(m) | 平均遗憾(m) |',
         '|---|---|---|---:|---:|---:|---:|---:|']
     for window,groups in metrics['by_window_and_split'].items():
         for split,r in groups.items():
             for name,s in r['ranking'].items():
                 lines.append(f"|{window}|{split}|{name}|{s['oracle_top1_credit']['count']}|{percent(s['oracle_top1_credit']['mean'])}|{percent(s['uniform_oracle_credit']['mean'])}|{number(s['expected_abs_depth_error_m']['mean'])}|{number(s['regret_m']['mean'])}|")
+    lines+=['','### Episode 级配对 Bootstrap','',
+        f"固定随机种子 {config.get('bootstrap_seed',1729)}，重复 {config.get('bootstrap_replicates',1000)} 次，置信度 {percent(config.get('bootstrap_confidence',.95))}。每次整段重采样 episode，段内所有帧和成员保持在一起；统计量采用成员加权的总和/数量比值。", 
+        '两种方法使用同一批成员，报告配对差值。Top1−随机大于 0 更好；MAE−视觉小于 0 更好。Top1 差值以百分数格式展示，表示百分点差，非相对提升比例。区间包含 0 只说明证据不足，不能宣称方法等价。矩形窗和 Hann 窗来自相同回波，分别计算区间，不当成独立样本。','',
+        '| 窗 | 划分 | 分数 | 有效episode | 配对成员 | Top1−随机 | 区间下限 | 区间上限 | MAE−视觉(m) | 区间下限(m) | 区间上限(m) |',
+        '|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|']
+    for window,groups in metrics['by_window_and_split'].items():
+        for split,r in groups.items():
+            for name,s in r.get('episode_paired_bootstrap',{}).items():
+                if s is None:continue
+                top=s['top1_minus_uniform'];mae=s['mae_minus_visual_m']
+                lines.append(f"|{window}|{split}|{name}|{s['episodes']}|{s['paired_members']}|{percent(top['estimate'])}|{percent(top['lower'])}|{percent(top['upper'])}|{number(mae['estimate'])}|{number(mae['lower'])}|{number(mae['upper'])}|")
+    lines+=['','### 固定方向与方向无关的特征统计','',
+        '此处展示验证集（缺少验证集时展示 TRAIN）；全划分的原始近/远分布、固定方向信用与相关性在 feature_statistics.csv 和 metrics.json。常数或有效候选不足的 Spearman 标为 N/A。','',
+        '| 窗 | 特征 | 固定方向 | 分数变换 | 固定方向信用 | Spearman成员数 | 平均ρ | 平均绝对ρ |',
+        '|---|---|---:|---|---:|---:|---:|---:|']
+    for window,groups in metrics['by_window_and_split'].items():
+        chosen='validation' if 'validation' in groups else 'dev' if 'dev' in groups else 'train' if 'train' in groups else 'all'
+        for name,s in groups[chosen]['feature_statistics'].items():
+            rho=s['spearman']
+            lines.append(f"|{window}|{name}|{s['predeclared_direction']}|{s['score_transform']}|{percent(s['predeclared_direction_credit'])}|{rho['member_count']}|{number(rho['mean_signed_rho'])}|{number(rho['mean_absolute_rho'])}|")
     lines+=['','### 与视觉深度和候选理想下界对照','',
         '| 窗 | 划分 | 视觉μ绝对深度MAE(m) | GT最近候选理想MAE(m) | 最大功率排序期望绝对误差(m) |',
         '|---|---|---:|---:|---:|']

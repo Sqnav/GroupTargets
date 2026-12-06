@@ -180,6 +180,10 @@ def process_episode(job):
             raise ValueError('Selected V2G frames are missing')
         statistics, artifacts = Counter(), []
         for frame in frames:
+            if 'sigma_calibration' in job['config']:
+                frame=dict(frame,members=[dict(member,depth_std_raw_m=member['depth_std_m'],
+                    depth_std_m=member['depth_std_m']*job['config']['sigma_calibration']['scale'] if member['depth_std_m'] is not None else None)
+                    for member in frame['members']])
             iq_sha, physical_config = None, None
             for window, directory in job['radar'].items():
                 path = Path(directory)/name/f"frame_{frame['frame_idx']:05d}.h5"
@@ -210,7 +214,7 @@ def process_episode(job):
                         statistics['missing_or_stale_frames'] += 1
                         continue
                     else:
-                        stat = write_frame(output, frame, coordinate, source, radar, job['config'], binding, job['profile']['uncertainty'])
+                        stat = write_frame(output, frame, coordinate, source, radar, job['config'], binding, job.get('uncertainty',job['profile']['uncertainty']))
                         statistics['written_frames'] += 1
                     statistics.update(stat)
                 artifacts.append(str(output.relative_to(job['output'])))
@@ -268,10 +272,38 @@ def build_jobs(args, config, visual_profile):
 def run(args):
     config = load_config(args.config)
     visual_profile = profile(args.visual_root)
-    calibrated = visual_profile['uncertainty'].get('status') == 'calibrated'
+    uncertainty=visual_profile['uncertainty']
+    certificate=getattr(args,'sigma_calibration_file',None)
+    if certificate:
+        if uncertainty.get('status')=='calibrated':
+            raise ValueError('Upstream sigma is already calibrated; refusing to apply a second OOF scale')
+        certificate=Path(certificate);calibration=json.loads(certificate.read_text())
+        checksum=calibration.pop('content_sha256')
+        if digest(calibration)!=checksum or calibration.get('status')!='calibrated' or calibration.get('validation_used_for_fit') is not False:
+            raise ValueError('Invalid TRAIN OOF sigma calibration certificate')
+        manifest=json.loads((Path(args.visual_root)/'localization/prediction_results/current/manifest.json').read_text())
+        current=json.loads((Path(manifest.get('binding',manifest)['phase_output'])/'manifest.json').read_text())
+        if any(calibration.get(key)!=current[key] for key in ('checkpoint_sha','detector_sha')):
+            raise ValueError('Sigma calibration belongs to another visual model')
+        if calibration.get('protocol_sha256')!=current.get('protocol_sha256'):
+            raise ValueError('Sigma calibration belongs to another capture protocol')
+        splits=json.loads(Path(calibration['split_manifest_file']).read_text())
+        if digest(splits)!=calibration.get('split_manifest_digest'):
+            raise ValueError('Sigma calibration split manifest changed')
+        fit=set(calibration['fit_episode_ids'])
+        if not fit or not fit<=set(splits['splits']['train']) or fit&set(splits['splits'].get('validation',[])):
+            raise ValueError('Sigma calibration fit includes non-TRAIN episodes')
+        scale=calibration['scale']
+        if not np.isfinite(scale) or scale<=0:raise ValueError('Invalid sigma scale')
+        for path,sha in calibration['sources'].items():
+            if sha_file(path)!=sha:raise ValueError('Sigma calibration source changed: '+path)
+        config['sigma_calibration']=dict(file=str(certificate.resolve()),sha256=sha_file(certificate),scale=scale,certificate_content_sha256=checksum)
+        uncertainty=dict(status='calibrated',scale=scale,source='TRAIN depth-head OOF',certificate_sha256=checksum)
+    calibrated = uncertainty.get('status') == 'calibrated'
     if config['require_calibrated_sigma'] and not calibrated:
         raise ValueError('Upstream visual depth sigma has not been calibrated')
     jobs, total, available = build_jobs(args, config, visual_profile)
+    for job in jobs:job['uncertainty']=uncertainty
     output = Path(args.output).resolve()
     if not args.check_only:
         output.mkdir(parents=True, exist_ok=True)
@@ -336,6 +368,7 @@ def run(args):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', default=str(MODULE/'configs/queries.json'))
+    parser.add_argument('--sigma-calibration-file',help='Verified compatible TRAIN OOF scale receipt; changes invalidate D1/D2 evidence')
     parser.add_argument('--visual-root', default=str(PROJECT/'results/uav_vision'))
     parser.add_argument('--radar-rectangular', default=str(PROJECT/'results/BS_echo/radar_spectra'))
     parser.add_argument('--radar-hann', default=str(PROJECT/'results/BS_echo/radar_spectra_hann'))

@@ -99,6 +99,7 @@ def is_cpu(kind, command):
 
 def frozen_training_gpus(kind, command):
     if kind!='training' or '--evaluate' in command:return None
+    if any('multimodal_fusion.' in argument for argument in command):return None
     if '--phase15' in command:return None  # Independent frozen-baseline/OOF run, not detector training.
     path=Path(option(command,'--config',str(PROJECT/'code/uav_vision/configs/dinov3_config.json')))
     if not path.is_file():return None

@@ -31,6 +31,10 @@ def episode_inputs(data_root,visual_root,name,protocol):
     if len(truth)!=len(raw):raise ValueError('Duplicate GT frame')
     metadata=json.loads((root/'metadata.json').read_text())
     echoes={r['frame_idx']:r for r in map(json.loads,(root/'echoes/frames.jsonl').read_text().splitlines())}
+    # Certification is a source-consistency check, never an operational position input.
+    from ..observer.query import validate_optical_center_reference
+    echo_metadata=json.loads((root/'echoes/metadata.json').read_text())
+    reference_contract=validate_optical_center_reference(echo_metadata,truth,echoes)
     sources['echoes/frames.jsonl']=sha_file(root/'echoes/frames.jsonl')
     sources['echoes/metadata.json']=sha_file(root/'echoes/metadata.json')
     detection=Path(visual_root)/'detection/prediction_results/current';index=checked_index(detection)
@@ -40,7 +44,7 @@ def episode_inputs(data_root,visual_root,name,protocol):
     rows={r['frame_idx']:r for r in map(json.loads,path.read_text().splitlines())}
     manifest=json.loads((detection/'manifest.json').read_text())
     sources['detections']=sha_file(path);sources['detection_manifest']=sha_file(detection/'manifest.json')
-    return dict(truth=truth,echoes=echoes,metadata=metadata,detections=rows,
+    return dict(truth=truth,echoes=echoes,metadata=metadata,detections=rows,reference_contract=reference_contract,
         detection_phase_sha=manifest.get('binding',manifest)['phase_complete_sha256'],sources=sources)
 
 

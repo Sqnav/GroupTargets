@@ -18,7 +18,7 @@ from ..scripts.common import atomic_json,clean,digest,sha_file
 from ..scripts.query_radar import PROJECT,episode_name
 from ..artifacts import atomic_npz
 from .inputs import episode_inputs,label_frame,read_query
-from .metrics import Accumulator,analyze_frame
+from .metrics import Accumulator,analyze_frame,FEATURE_DIRECTIONS,ABSOLUTE_FEATURES
 from ..observer.query import navigation_state,ensure_observer_query
 
 SCHEMA='radar_query_diagnostics_v1'
@@ -32,6 +32,16 @@ def config_read(path):
         if not np.isfinite(c[key]) or c[key]<=0:raise ValueError('Invalid '+key)
     tolerances=c['depth_tolerances_m']
     if not tolerances or any(not np.isfinite(x) or x<=0 for x in tolerances):raise ValueError('Invalid depth tolerances')
+    c.setdefault('bootstrap_replicates',1000);c.setdefault('bootstrap_seed',1729);c.setdefault('bootstrap_confidence',.95)
+    if type(c['bootstrap_replicates']) is not int or not 1<=c['bootstrap_replicates']<=100000:raise ValueError('Invalid bootstrap replicate count')
+    if type(c['bootstrap_seed']) is not int or c['bootstrap_seed']<0:raise ValueError('Invalid bootstrap seed')
+    if not 0<c['bootstrap_confidence']<1:raise ValueError('Invalid bootstrap confidence')
+    c.setdefault('feature_directions',dict(FEATURE_DIRECTIONS))
+    c.setdefault('absolute_value_features',sorted(ABSOLUTE_FEATURES))
+    directions=c['feature_directions']
+    if not isinstance(directions,dict) or any(name not in FEATURE_DIRECTIONS or type(v) is not int or v not in (-1,0,1) for name,v in directions.items()):raise ValueError('Invalid predeclared feature directions')
+    if not isinstance(c['absolute_value_features'],list) or any(name not in FEATURE_DIRECTIONS for name in c['absolute_value_features']):raise ValueError('Invalid fixed feature transforms')
+    if not c['ranking_features'] or any(name not in FEATURE_DIRECTIONS for name in c['ranking_features']):raise ValueError('Invalid ranking features')
     return c
 
 
@@ -140,8 +150,8 @@ def build_plan(args,config):
         split_counts={split:sum(split_of[e]==split for e in episodes) for split in sorted({split_of[e] for e in episodes})}),global_inputs
 
 
-def aggregate(results):
-    accumulators=defaultdict(Accumulator);unique_frames=set();flags=set();calibration=set()
+def aggregate(results,config=None):
+    accumulators=defaultdict(lambda:Accumulator(config));unique_frames=set();flags=set();calibration=set()
     for result in results:
         with (Path(result['directory'])/'frames.jsonl').open() as source:
             for line in source:
@@ -171,7 +181,7 @@ def main(argv=None):
     p.add_argument('--episode',action='append',type=episode_name);p.add_argument('--frame',action='append',type=int)
     p.add_argument('--start',type=int,default=1);p.add_argument('--count',type=int)
     p.add_argument('--check-only',action='store_true');p.add_argument('--no-plots',action='store_true')
-    for ignored in ('config','workers'):p.add_argument('--'+ignored)
+    for ignored in ('config','workers','sigma-calibration-file'):p.add_argument('--'+ignored)
     args=p.parse_args(argv)
     if args.diagnostics_workers<1 or args.start<1 or (args.count is not None and args.count<1):p.error('Positive worker/start/count required')
     config=config_read(args.diagnostics_config);jobs,scope,global_inputs=build_plan(args,config)
@@ -214,7 +224,7 @@ def main(argv=None):
             except (OSError,ValueError,KeyError):valid=False
             if not valid:print('[D2] Aggregate report missing or stale',flush=True);return 1
             print(f'[D2] Verified {reused} frame/window diagnostics',flush=True);return 0
-        metrics=aggregate(results)
+        metrics=aggregate(results,config)
         from .report import write_report
         write_report(destination,metrics,scope,config,results,plots=not args.no_plots)
         if global_inputs['code_sha256']!=implementation_sha():raise ValueError('D2 implementation changed during execution')

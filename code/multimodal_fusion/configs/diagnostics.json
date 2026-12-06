@@ -1,8 +1,57 @@
 {
   "match_iou": 0.5,
-  "depth_tolerances_m": [0.5, 1.0, 3.0, 5.0],
+  "depth_tolerances_m": [
+    0.5,
+    1.0,
+    3.0,
+    5.0
+  ],
   "feature_positive_depth_tolerance_m": 1.0,
-  "depth_tie_atol_m": 0.000001,
-  "feature_tie_rtol": 0.000001,
-  "ranking_features": ["local_max_power", "local_mean_power", "local_energy_sum", "peak_contrast_db", "interpolated_power"]
+  "depth_tie_atol_m": 1e-06,
+  "feature_tie_rtol": 1e-06,
+  "ranking_features": [
+    "local_max_power",
+    "local_mean_power",
+    "local_energy_sum",
+    "peak_contrast_db"
+  ],
+  "bootstrap_replicates": 1000,
+  "bootstrap_seed": 1729,
+  "bootstrap_confidence": 0.95,
+  "feature_directions": {
+    "local_max_power": 1,
+    "local_mean_power": 1,
+    "local_energy_sum": 1,
+    "background_median_power": 0,
+    "peak_contrast_db": 1,
+    "valid_bin_fraction": 0,
+    "peak_power_fraction": 1,
+    "normalized_entropy": -1,
+    "centroid_offset_range_bins": -1,
+    "centroid_offset_doppler_bins": -1,
+    "centroid_offset_u_bins": -1,
+    "centroid_offset_v_bins": -1,
+    "std_range_bins": -1,
+    "std_doppler_bins": -1,
+    "std_u_bins": -1,
+    "std_v_bins": -1,
+    "peak_offset_range_m": -1,
+    "peak_offset_doppler_hz": -1,
+    "peak_offset_u": -1,
+    "peak_offset_v": -1,
+    "interpolated_power": 1,
+    "interpolation_valid_weight": 0,
+    "core_bin_count": 0,
+    "background_bin_count": 0
+  },
+  "absolute_value_features": [
+    "centroid_offset_doppler_bins",
+    "centroid_offset_range_bins",
+    "centroid_offset_u_bins",
+    "centroid_offset_v_bins",
+    "peak_offset_doppler_hz",
+    "peak_offset_range_m",
+    "peak_offset_u",
+    "peak_offset_v"
+  ]
 }

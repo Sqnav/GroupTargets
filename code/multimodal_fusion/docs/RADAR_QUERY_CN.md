@@ -1,8 +1,10 @@
 # 视觉射线与四维联合雷达响应查询
 
+完整入口已扩展至自动 TRAIN OOF σ 准备与 B1/B2 联合定位训练，见 [JOINT_LOCALIZATION_CN.md](JOINT_LOCALIZATION_CN.md)。仅执行本页的证据流程时增加 `--queries-only`；`--visualize-only`、`--diagnostics-only` 仍保留各自独立作用。
+
 此模块实现确定性的雷达证据提取。冻结的视觉与群状态作为输入，不训练网络，不修正既有视觉深度，不选择“最亮候选”作为最终位置，也不改写视觉结果或雷达谱。
 
-现已接入观察机条件化 CPI 查询与 D2 五项诊断，详见 [D2_AND_OBSERVER_CN.md](D2_AND_OBSERVER_CN.md)。默认启动顺序为 D1 校验/补齐 → 观察机查询与 D2 → 少量 D1 可视化；已有 D1 时可直接使用 `--diagnostics-only`。
+现已接入输入协议验收、观察机条件化 CPI 查询、D2 五项诊断和 Phase E 共享证据表示，详见 [D2_AND_OBSERVER_CN.md](D2_AND_OBSERVER_CN.md) 与 [SHARED_EVIDENCE_CN.md](SHARED_EVIDENCE_CN.md)。默认顺序为输入协议 → D1 → 观察机与 D2 → Phase E → 少量可视化；已有 D1 时可使用 `--diagnostics-only`。
 
 ## 启动
 
@@ -93,7 +95,7 @@ f_D = -2 * v_r / wavelength
 
 初帧或缺少历史速度时，频率假设保存为 NaN（JSON 中为 null），搜索全部 40 个 Doppler 单元。有效速度假设超出当前无模糊频率区间也退回全轴搜索，不将其当作已消歧的零速或折返速度。
 
-**当前上游 HDF5 的 `physical_velocity_axis_verified` 为 false。默认也采用全 Doppler 搜索，同时保留有效视觉速度计算的频率假设。** 待上游完成相干性/物理速度轴验证，标记为 true 后会自动使用频率假设附近的局部窗口。配置中的 `allow_unverified_doppler_prior` 默认 false；主动改为 true 是工程假设，输出仍会保留“物理轴未验证”标记，不构成验证结果。
+**当前上游 HDF5 的 `physical_velocity_axis_verified` 为 false。默认采用全 Doppler 搜索，保留视觉速度产生的频率假设，但禁用速度条件插值。** 待上游完成真实相干性/物理速度轴验证才可使用可靠频率匹配。`allow_unverified_doppler_prior` 默认 false；主动启用只是工程假设，不能绕过插值的物理验收门槛。
 
 **当前上游视觉 sigma 标为 uncalibrated。** 本模块使用它生成候选并保留该状态，不将 ±sigma 宣称为已校准的概率覆盖区间，不从 GT 拟合新的校准因子。需要强制校准输入时可将 `require_calibrated_sigma` 设为 true，未满足条件时会停止。若未来重新生成经过校准的上游输出，本模块直接使用其 `depth_std_m`，不会二次缩放。
 

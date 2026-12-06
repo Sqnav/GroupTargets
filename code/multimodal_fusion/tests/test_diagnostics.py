@@ -92,12 +92,12 @@ class EndToEndTests(unittest.TestCase):
                 group=dict(ids=['truth_A','truth_B'],bboxes_xywh=boxes,positions_ned=[[110+fid*.1,0,0],[111+fid*.1,0,0]])))
             echo.append(dict(frame_idx=fid,physical_time_s=fid*.1,iq_sha256='a'*64,
                 observer_reference=dict(object_id='observer_self',included_in_iq=True,included_in_group=False,
-                    position_ned_m=origin,position_array_m=origin,velocity_ned_m_s=[1,0,0],apparent_range_m=origin[0],apparent_doppler_hz=-2/(299792458/4.9e9))))
+                    position_reference='reported camera optical center',position_ned_m=origin,position_array_m=origin,velocity_ned_m_s=[1,0,0],apparent_range_m=origin[0],apparent_doppler_hz=-2/(299792458/4.9e9))))
             detections.append(dict(frame_idx=fid,detections=members))
         folder=self.data/name;folder.mkdir(parents=True)
         (folder/'frames.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in raw))
         atomic_json(folder/'metadata.json',dict(frame_interval_s=.1))
-        (folder/'echoes').mkdir();atomic_json(folder/'echoes/metadata.json',dict(schema='fixture'))
+        (folder/'echoes').mkdir();atomic_json(folder/'echoes/metadata.json',dict(schema_version='group_plus_observer_camera_optical_center_v1',observer_reference=dict(position_reference='reported camera optical center',included_in_group=False)))
         (folder/'echoes/frames.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in echo))
         metadata_sha=sha_file(folder/'echoes/metadata.json')
         coordinate=copy.deepcopy(COORD);coordinate['extrinsics_sha256']=metadata_sha
@@ -176,7 +176,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertEqual(result['coverage']['interval']['among_matched_valid'],1.)
 
     def test_diagnostics_only_keeps_query_and_plot_stages_idle(self):
-        with patch('multimodal_fusion.scripts.query_radar.main') as query,patch.object(run,'main',return_value=0) as diagnose,patch('multimodal_fusion.plotting.render.main') as plot:
+        with patch('multimodal_fusion.protocol.run.main',return_value=0),patch('multimodal_fusion.scripts.query_radar.main') as query,patch.object(run,'main',return_value=0) as diagnose,patch('multimodal_fusion.plotting.render.main') as plot:
             self.assertEqual(workflow.main(['--diagnostics-only']),0)
             query.assert_not_called();plot.assert_not_called();diagnose.assert_called_once()
 

@@ -10,6 +10,51 @@ from ..diagnostics.windows import WindowGeometry
 from ..artifacts import atomic_npz
 
 SCHEMA='observer_conditioned_4d_query_v1'
+OPTICAL_SCHEMA='group_plus_observer_camera_optical_center_v1'
+OPTICAL_REFERENCE='reported camera optical center'
+
+
+def validate_optical_center_reference(metadata,capture_frames,echo_frames,atol_m=1e-6):
+    """Validate the source contract, separately from pose-only operational queries.
+
+    Frames may be mappings keyed by integer frame_idx or lists of frame rows.
+    Echo reference fields are certification/diagnostic inputs only: they never
+    initialize navigation state, velocity, query support or radar features.
+    """
+    def indexed(rows):
+        if isinstance(rows,dict):return rows
+        indexed_rows={row['frame_idx']:row for row in rows}
+        if len(indexed_rows)!=len(rows):raise ValueError('Duplicate optical reference frame index')
+        return indexed_rows
+    capture_frames=indexed(capture_frames);echo_frames=indexed(echo_frames)
+    if metadata.get('schema_version',metadata.get('schema'))!=OPTICAL_SCHEMA:
+        raise ValueError('Observer RF reference requires '+OPTICAL_SCHEMA)
+    declared=metadata.get('observer_reference',{})
+    if declared.get('position_reference')!=OPTICAL_REFERENCE or declared.get('included_in_group') is not False:
+        raise ValueError('Observer metadata must declare the camera optical center outside the group')
+    if set(capture_frames)!=set(echo_frames):raise ValueError('Capture/echo frame indices differ')
+    body={};errors=[]
+    for fid in sorted(capture_frames):
+        camera=np.asarray(capture_frames[fid]['camera']['camera_position_ned'],float)
+        reference=echo_frames[fid].get('observer_reference',{})
+        if reference.get('position_reference') not in (OPTICAL_REFERENCE,OPTICAL_REFERENCE+'; body navigation retained separately'):
+            raise ValueError('Observer frame reference is not the reported camera optical center')
+        if reference.get('included_in_group') is not False or reference.get('included_in_iq') is not True:
+            raise ValueError('Observer must occur in IQ and stay outside the group')
+        position=np.asarray(reference.get('position_ned_m'),float)
+        if camera.shape!=(3,) or position.shape!=(3,) or not np.isfinite(camera).all() or not np.isfinite(position).all():
+            raise ValueError('Observer/camera reference positions must be finite three-vectors')
+        error=float(np.linalg.norm(position-camera));errors.append(error)
+        if not np.allclose(position,camera,atol=atol_m,rtol=0):
+            raise ValueError('Observer RF reference position differs from captured camera optical center')
+        if 'body_position_ned_m' in reference:
+            value=np.asarray(reference['body_position_ned_m'],float)
+            if value.shape!=(3,) or not np.isfinite(value).all():raise ValueError('Invalid separate observer body position')
+            body[str(fid)]=value.tolist()
+    return dict(schema=OPTICAL_SCHEMA,position_reference=OPTICAL_REFERENCE,validated_frames=len(errors),
+        maximum_position_error_m=max(errors,default=0.),tolerance_m=atol_m,
+        reference_body_positions_ned_m=body,body_reference_used_for_query=False,
+        role='source coordinate consistency only; not estimator input or independent navigation calibration')
 
 
 def navigation_state(frames,fid,interval,coordinate):
@@ -92,7 +137,34 @@ def read_cells(volume,ids):
     return values
 
 
-def support_features(volume,support,geometry):
+def cpi_interpolation(volume,support):
+    """Interpolate every finite pulse hypothesis only after Doppler acceptance.
+
+    The profile/window statistics retain their broad Doppler fallback. A finite
+    velocity hypothesis alone must not silently reintroduce a narrow Doppler
+    observation when its physical axis has not been verified.
+    """
+    queries=np.asarray(support['queries']);eligible=np.isfinite(queries).all(axis=1)
+    values=np.full(len(queries),np.nan);weights=np.full(len(queries),np.nan)
+    verified=bool(volume.velocity_axis_verified)
+    if verified:
+        for index in np.flatnonzero(eligible):
+            value,coverage=volume.interpolate(queries[index]);weights[index]=coverage
+            if value is not None and np.isfinite(value):values[index]=value
+    valid=np.isfinite(values);count=int(valid.sum())
+    return dict(pulse_power=values,pulse_valid_weight=weights,pulse_valid=valid,
+        mean_power=float(values[valid].mean()) if count else None,
+        max_power=float(values[valid].max()) if count else None,
+        valid_pulse_fraction=float(count/len(queries)) if len(queries) else 0.,
+        eligible_pulses=int(eligible.sum()),valid_pulses=count,
+        mean_valid_weight=float(weights[np.isfinite(weights)].mean()) if np.isfinite(weights).any() else None,
+        physical_velocity_axis_verified=verified,
+        status='verified_doppler_CPI_aggregation' if verified else 'disabled_physical_velocity_axis_unverified',
+        feature20_definition='mean valid four-dimensional interpolated power over all predicted CPI pulses',
+        feature21_definition='mean positive-corner validity weight over all eligible CPI pulse hypotheses')
+
+
+def support_features(volume,support,geometry,interpolation=None):
     ids=support['core_ids'];background=np.setdiff1d(support['halo_ids'],ids,assume_unique=True)
     features=np.full(24,np.nan);profile=np.full(40,np.nan);peak=np.full(4,np.nan)
     power=read_cells(volume,ids);bg=read_cells(volume,background)
@@ -111,8 +183,9 @@ def support_features(volume,support,geometry):
         selected=indices[:,1]==index
         if selected.any():profile[index]=power[selected].mean()
     q=support['queries'][0]
-    if np.isfinite(q).all():
-        value,coverage=volume.interpolate(q);features[20]=np.nan if value is None else value;features[21]=coverage
+    interpolation=cpi_interpolation(volume,support) if interpolation is None else interpolation
+    if interpolation['mean_power'] is not None:features[20]=interpolation['mean_power']
+    if interpolation['mean_valid_weight'] is not None:features[21]=interpolation['mean_valid_weight']
     if features[2]>0:
         weights=power/features[2];best=int(np.argmax(power));peak=np.asarray([axis[indices[best,j]] for j,axis in enumerate(volume.axes)])
         features[6]=features[0]/features[2];nonzero=weights>0
@@ -133,7 +206,9 @@ def support_features(volume,support,geometry):
 
 def ensure_observer_query(record,arrays,nav,directory):
     directory=Path(directory);fid=record['frame_idx'];path=directory/f'frame_{fid:05d}.npz';receipt_path=path.with_suffix('.json')
-    binding=dict(schema=SCHEMA,implementation_sha256=sha_file(__file__),navigation=nav,
+    module=Path(__file__).resolve().parents[1]
+    dependencies=('observer/query.py','scripts/radar.py','scripts/geometry.py','diagnostics/windows.py')
+    binding=dict(schema=SCHEMA,implementation_sha256=digest({name:sha_file(module/name) for name in dependencies}),navigation=nav,
         radar_source=record['radar_source'],radar_processing=record['radar_processing'],config=record['config'])
     # JSON normalization gives arrays/nonfinite values one stable identity.
     key=digest(binding)
@@ -151,15 +226,21 @@ def ensure_observer_query(record,arrays,nav,directory):
         verify_same_base(record['coordinate_transform'],volume.attrs)
         if any(not np.array_equal(a,b) for a,b in zip(volume.axes,geometry.axes)) or not np.array_equal(volume.rd,geometry.rd) or not np.array_equal(volume.ae,geometry.ae):
             raise ValueError('D1/HDF5 axes or validity masks differ')
-        features,profile,peak=support_features(volume,support,geometry)
+        interpolation=cpi_interpolation(volume,support)
+        features,profile,peak=support_features(volume,support,geometry,interpolation)
     output=dict(core_bin_ids=support['core_ids'],halo_bin_ids=support['halo_ids'],pulse_time_s=support['times'],
         pulse_position_base_local=support['positions'],pulse_query_r_fD_u_v=support['queries'],features=features,
         feature_valid=np.isfinite(features),feature_names=np.asarray([f[0] for f in FEATURES]),
-        doppler_profile_power=profile,doppler_profile_valid=np.isfinite(profile),peak_r_fD_u_v=peak)
+        doppler_profile_power=profile,doppler_profile_valid=np.isfinite(profile),peak_r_fD_u_v=peak,
+        pulse_interpolated_power=interpolation['pulse_power'],pulse_interpolation_valid=interpolation['pulse_valid'],
+        pulse_interpolation_valid_weight=interpolation['pulse_valid_weight'])
     directory.mkdir(parents=True,exist_ok=True)
     atomic_npz(path,output)
     saved=dict(schema=SCHEMA,binding_sha256=key,binding=binding,npz_sha256=sha_file(path),episode_id=record['episode_id'],frame_idx=fid,
         navigation=nav,coordinate_frame='base_local',support={k:v for k,v in support.items() if k not in ('core_ids','halo_ids','positions','queries','times')},
+        interpolation={k:v for k,v in interpolation.items() if k not in ('pulse_power','pulse_valid_weight','pulse_valid')},
+        doppler_hypothesis_status=('verified_physical_axis' if interpolation['physical_velocity_axis_verified'] else
+            'unverified_velocity_hypothesis_only; full Doppler support and no conditioned interpolation'),
         GT_group_used=False,observer_reference_used_for_query=False,trained_network=False,
         power_semantics='mixed IQ power support; no isolated observer echo power attribution',
         range_offset_rule='circular folded native range; D1 member range policy is unchanged')

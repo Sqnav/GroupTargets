@@ -1,5 +1,7 @@
 # D2 查询诊断与观察机条件化四维查询
 
+完整入口已串联后续 Phase F，见 [JOINT_LOCALIZATION_CN.md](JOINT_LOCALIZATION_CN.md)。本页 D2 独立命令保持有效；只跑全部数值证据时使用 `--queries-only`。
+
 ## 启动与职责
 
 继续使用唯一入口：
@@ -8,7 +10,7 @@
 # 已有 D1 时，只执行观察机查询与 D2（推荐本次使用）
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --diagnostics-only
 
-# 完整日常流程：D1 校验/补齐 → 观察机查询 + D2 → 少量 D1 诊断图
+# 完整日常流程：输入协议 → D1 → 观察机 + D2 → 共享证据 → 少量诊断图
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh
 
 # 小范围检查，两种窗分别分析
@@ -19,7 +21,7 @@ bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh \
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --diagnostics-only --check-only
 ```
 
-`--diagnostics-workers` 默认 8，可按 CPU/I/O 负载调整。`--no-visualizations` 跳过所有绘图；`--no-diagnostics` 保留原 D1 工作流；`--visualize-only` 仍然只画原 D1 抽样图，不会启动 D2。不会训练网络或启动 Phase E/F。
+`--diagnostics-workers` 默认 8，可按 CPU/I/O 负载调整。`--no-visualizations` 跳过所有绘图；`--no-diagnostics` 保留原 D1 工作流；`--visualize-only` 仍然只画原 D1 抽样图，不会启动 D2。默认已串联 Phase E；`--diagnostics-only` 仅执行本页描述的诊断，`--no-shared-evidence` 可跳过 Phase E。不训练网络或启动 Phase F，详见 [SHARED_EVIDENCE_CN.md](SHARED_EVIDENCE_CN.md)。
 
 D1 全量查询不受绘图抽样参数影响。D2 默认分析现行 TRAIN 800 段和 validation 200 段，按 `code/uav_vision/configs/dataset_split.json` 分组，禁止用 TEST 进行开发。两种窗分别统计，不能把它们视作两份独立观测。
 
@@ -77,7 +79,7 @@ JSON 保存导航来源、CPI 有效性、混叠、近场风险、窗口定义�
 2. **查询分辨率**：区分原始索引窗和去掉无效 bin 后的实际窗，报告五候选的有效唯一窗数、成对 IoU 和重复分组。相同窗口不代表所有 24 项描述都相同，候选相对峰偏移和插值可能变化，但不会产生新的物理分辨率。
 3. **成员间证据冲突**：候选级 `[N,K,N,K]`、成员候选并集级 `[N,N]` 的精确有效-bin IoU。一个区域可以被多个成员共同访问，不做强制一对一分配。
 4. **观察机影响**：把成员候选窗与独立导航预测的观察机 CPI 并集比较；另用 `observer_reference` 做离线参考 CPI 窗、导航误差和几何区域召回评价。参考数据不写入观察机查询输入或预测输出。
-5. **证据区分能力**：24 维特征均报告近/远候选统计与成员内成对排序一致性；固定的五种功率/对比度分数报告最近 GT 候选 Top1 信用、同集合均匀基线、期望误差和遗憾。并列时平均计分，不能用 `argmax` 的首个索引伪造正确率，不用验证集拟合分数或挑选特征方向。
+5. **证据区分能力**：24 维特征报告近/远统计、预声明方向的成员内排序能力，以及成员内 Spearman 有符号和绝对值统计；未定义单调关系的特征不强行排序。默认四种功率/对比度分数报告最近 GT 候选 Top1 信用、同集合均匀基线、期望误差和遗憾；未验证 Doppler 的插值不参与排序。并列时平均计分，不用验证集挑选特征方向。按完整 episode 配对 Bootstrap，报告 Top1−均匀参考与 MAE−视觉的置信区间。
 
 观察机“影响比例”表示潜在支持区域重叠，不能解释为独立观察机能量比例。所有窗口中的功率仍来自混合 IQ，含相干交叉项。当前全 Doppler 搜索的几何重叠也不等于这些频率里都存在可归属的目标回波。
 

@@ -1,0 +1,14 @@
+{
+  "maximum_evidence_regions": 64,
+  "peak_half_width_bins": [1, 1, 1, 1],
+  "region_half_width_bins": [1, 1, 1, 1],
+  "minimum_peak_contrast_db": 8.0,
+  "minimum_peak_relative_db": -45.0,
+  "minimum_peak_power": 0.0,
+  "power_floor": 1e-30,
+  "null_evidence_weight": 1.0,
+  "group_covariance_floor_m2": 4.0,
+  "maximum_edges_per_candidate": 0,
+  "plot_episodes": 5,
+  "plot_frames": 3
+}

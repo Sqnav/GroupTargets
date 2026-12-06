@@ -260,7 +260,7 @@ def parser():
     p.add_argument('--plot-frames',type=int,default=DEFAULT_SAMPLE_FRAMES,help='Default evenly spaced frames per episode')
     p.add_argument('--all-visualizations',action='store_true',help='Explicitly disable sampling within the selected scope')
     # Query-stage options are accepted for the shared shell entry; existing files remain the plot inputs.
-    for key in ('config','visual-root','radar-rectangular','radar-hann','workers'):p.add_argument('--'+key)
+    for key in ('config','visual-root','radar-rectangular','radar-hann','workers','sigma-calibration-file'):p.add_argument('--'+key)
     return p
 
 

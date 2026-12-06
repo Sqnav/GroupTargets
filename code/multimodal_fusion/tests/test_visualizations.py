@@ -23,6 +23,8 @@ from test_queries import visual_fixture,radar_fixture,META
 class WorkflowTests(unittest.TestCase):
     def setUp(self):
         self.diagnostics=patch('multimodal_fusion.diagnostics.run.main',return_value=0).start()
+        self.protocol=patch('multimodal_fusion.protocol.run.main',return_value=0).start()
+        self.shared=patch('multimodal_fusion.shared_evidence.run.main',return_value=0).start()
         self.addCleanup(patch.stopall)
 
     def test_visualize_only_does_not_recompute_queries(self):

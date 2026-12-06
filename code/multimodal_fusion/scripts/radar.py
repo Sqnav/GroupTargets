@@ -1,7 +1,6 @@
 """Bounded HDF5 hyperslab reads and mask-aware local four-dimensional evidence."""
 from collections import OrderedDict
 from itertools import product
-import h5py
 import numpy as np
 from .geometry import C,wrap_difference
 
@@ -16,6 +15,7 @@ FEATURES=[('local_max_power','linear power'),('local_mean_power','linear power')
 
 class RadarVolume:
     def __init__(self,path,config):
+        import h5py
         self.path=path;self.config=config;self.handle=h5py.File(path,'r',rdcc_nbytes=16*1024*1024)
         try:self._validate()
         except BaseException:self.handle.close();raise
@@ -116,7 +116,13 @@ class RadarVolume:
         fallback=None if prior_used else ('velocity_unavailable' if not prior_available else 'doppler_prior_outside_unambiguous_band' if not in_band else 'physical_velocity_axis_unverified')
         metadata=dict(geometry_valid=geometry_valid,valid=False,reasons=reasons,doppler_prior_available=prior_available,
             doppler_prior_used=prior_used,doppler_search_mode=mode,doppler_fallback_reason=fallback,
-            physical_velocity_axis_verified=self.velocity_axis_verified,peak_valid=False)
+            physical_velocity_axis_verified=self.velocity_axis_verified,peak_valid=False,
+            interpolation_status=('verified_velocity_conditioned' if self.velocity_axis_verified and in_band else
+                'disabled_physical_velocity_axis_unverified' if not self.velocity_axis_verified else
+                'disabled_velocity_unavailable_or_outside_band'),
+            interpolation_requires_verified_physical_doppler=True,
+            doppler_hypothesis_status='verified_physical_axis' if self.velocity_axis_verified else
+                'unverified_velocity_hypothesis_only; offsets are not certified physical velocity evidence')
         if not geometry_valid:return features,profile,peak,metadata
         half=self.config['local_half_width_bins'];outer=self.config['background_half_width_bins']
         indices,power,valid=self.window(q,outer,not prior_used)
@@ -140,7 +146,7 @@ class RadarVolume:
         for j,index in enumerate(indices[1]):
             keep=mask[:,j,:,:]
             if keep.any():profile[index]=float(power[:,j,:,:][keep].mean())
-        if prior_available and in_band:
+        if self.velocity_axis_verified and prior_available and in_band:
             interpolated,coverage=self.interpolate(q);features[20]=np.nan if interpolated is None else interpolated;features[21]=coverage
         total=features[2]
         if total>0:
