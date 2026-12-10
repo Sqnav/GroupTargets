@@ -196,10 +196,10 @@ def build_plan(args,config):
         for episode in episodes:
             if episode in split_of:raise ValueError('Episode assigned to multiple splits')
             split_of[episode]=split
-    windows=['rectangular','hann'] if args.window=='both' else [args.window]
+    windows=['rectangular']
     registered=defaultdict(list)
     for relative in summary.get('artifacts',[]):
-        match=re.fullmatch(r'(rectangular|hann)/(episode_\d{6})/frame_(\d{5,})\.npz',relative)
+        match=re.fullmatch(r'(rectangular)/(episode_\d{6})/frame_(\d{5,})\.npz',relative)
         if match and match[1] in windows and match[2] in split_of:
             registered[(match[1],match[2])].append((int(match[3]),str(root/relative)))
     available=sorted({episode for window,episode in registered})
@@ -335,7 +335,7 @@ def run(args):
         if binding['implementation_sha256']!=implementation_sha():raise ValueError('Phase E implementation changed during execution')
         atomic_json(output/'summary.json',dict(schema=SCHEMA,status='complete',scope=scope,binding=binding,config=config,
             artifacts_sha256=artifacts,reused_frames=reused,GT_used=False,trained_network=False,predictions_modified=False,
-            exploratory=metrics['exploratory'],physical_independent_frames='rectangular and Hann are two views of the same IQ'))
+            exploratory=metrics['exploratory'],physical_independent_frames='one rectangular view per IQ frame'))
         print('[shared evidence] Complete: '+str(output/'SHARED_EVIDENCE_REPORT_CN.md'),flush=True);return 0
     except BaseException as error:
         if started:atomic_json(output/'summary.json',dict(schema=SCHEMA,status='failed',scope=scope,error=str(error)))
@@ -350,7 +350,7 @@ def main(argv=None):
     parser.add_argument('--output',default=str(PROJECT/'results/joint_processing/radar_queries'))
     parser.add_argument('--observer-output',default=str(PROJECT/'results/joint_processing/observer_queries'))
     parser.add_argument('--visual-root',default=str(PROJECT/'results/uav_vision'))
-    parser.add_argument('--window',choices=('rectangular','hann','both'),default='both')
+    parser.add_argument('--window',choices=('rectangular',),default='rectangular')
     parser.add_argument('--episode',action='append',type=episode_name);parser.add_argument('--frame',action='append',type=int)
     parser.add_argument('--start',type=int,default=1);parser.add_argument('--count',type=int);parser.add_argument('--check-only',action='store_true')
     args,unused=parser.parse_known_args(argv)

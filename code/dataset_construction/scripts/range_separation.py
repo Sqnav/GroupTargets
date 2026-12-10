@@ -22,7 +22,7 @@ def policy(config):
                 "truth_gate_bins","search_azimuth_step_deg"):
         if not np.isfinite(p[key]) or p[key]<=0:raise ValueError(f"Invalid range_separation.{key}")
     if p["min_peak_separation_bins"]<1.5 or p["truth_gate_bins"]>1:
-        raise ValueError("Hann range gate requires >=1.5 native bins and truth gate <= one bin")
+        raise ValueError("Range gate requires >=1.5 native bins and truth gate <= one bin")
     if type(p["range_oversampling"]) is not int or not 1<=p["range_oversampling"]<=8:
         raise ValueError("Range oversampling must be an integer in 1..8")
     if type(p["local_refinement_trials"]) is not int or not 0<=p["local_refinement_trials"]<=10000:
@@ -36,8 +36,6 @@ def policy(config):
     return p
 
 
-def hann(n):
-    return .5-.5*np.cos(2*np.pi*np.arange(n)/n)
 
 
 def qualify(profile,ranges,config):
@@ -78,14 +76,14 @@ def qualify(profile,ranges,config):
 def predicted_profiles(config,geo,radar):
     """Exact noiseless mean-channel range power via target Gram matrices.
 
-    Equivalent to range Hann IFFT, pulse-Hann weighting, sum of Doppler powers;
+    Equivalent to unwindowed range IFFT, uniform pulse weighting, sum of Doppler powers;
     avoids materializing every candidate's full Q*K*Ny*Nz IQ cube.
     """
     q,k,ny,nz=config["iq_shape"];r=geo["ranges"];v=geo["radial"]
     direction=geo["local"]/r[...,None]
     amp=(config["reference_range_m"]/r)**2*np.sqrt(config["relative_rcs"])*np.exp(-4j*np.pi*r/radar.wavelength)
     f=(np.arange(k)-k//2)*config["bandwidth_hz"]/k
-    wr=hann(k);wt=hann(q)**2
+    wr=np.ones(k);wt=np.ones(q)
     nfft=k*(policy(config) or {}).get("range_oversampling",4)
     response=np.fft.ifft(np.exp(-4j*np.pi*r[...,None]*f/C)*wr,n=nfft,axis=-1)*nfft/wr.sum()
     delta_v=v[:,:,None]-v[:,None,:]
@@ -99,7 +97,7 @@ def predicted_profiles(config,geo,radar):
 
 
 def measured_profile(iq,oversampling=4):
-    q,k,_,_=iq.shape;wr=hann(k);wt=hann(q)**2
+    q,k,_,_=iq.shape;wr=np.ones(k);wt=np.ones(q)
     result=np.zeros(k*oversampling)
     for start in range(0,q,4):
         x=np.fft.ifft(iq[start:start+4]*wr[None,:,None,None],n=k*oversampling,axis=1)*k*oversampling/wr.sum()
@@ -133,7 +131,7 @@ def choose_station(trajectory,config,station,radar,geometry):
             rad=np.deg2rad(angle);xy=center+(radius+margin)*np.array([np.cos(rad),np.sin(rad)])
             proposed=dict(station,position_ned_m=[*map(float,xy),-float(height)],
                           heading_deg=float((angle+180+heading_offset)%360),
-                          placement="fixed per episode; every-frame Hann range separation; no map LOS validation")
+                          placement="fixed per episode; every-frame rectangular range separation; no map LOS validation")
             local=dict(config,station=proposed)
             try:geo=geometry(trajectory,local,radar)
             except ValueError:continue

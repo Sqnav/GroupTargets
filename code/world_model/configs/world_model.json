@@ -1,0 +1,22 @@
+{
+  "history_frames": 10,
+  "forecast_horizons": [
+    5,
+    10
+  ],
+  "transverse_std_m": 0.5,
+  "evaluation_split": "validation",
+  "visualization_episodes": 5,
+  "visualization_origins_per_episode": 2,
+  "occlusion_episodes": 5,
+  "occlusion_frames": 3,
+  "tracker": {
+    "max_missing_s": 5.0,
+    "minimum_confidence": 0.05,
+    "reliability_decay_s": 3.0,
+    "group_huber_scale_m": 5.0,
+    "shared_camera_error_floor_m": 0.5,
+    "minimum_group_members": 1,
+    "velocity_difference_max_gap_s": 5.0
+  }
+}

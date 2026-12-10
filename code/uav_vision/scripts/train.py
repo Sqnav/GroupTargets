@@ -23,6 +23,32 @@ from .progress import compatible_source_sha,global_loss_stats
 from uav_vision.scripts.dinov3_detector import sha256
 
 ROOT=Path(__file__).resolve().parents[1]
+ELASTIC_GPU_PREVIOUS_SHA='fe28c76175e9fccec553358b7a444c700a89f68700a75324c7443f5e9b13e22a'
+
+
+def resume_signature(binding,saved,previous):
+    """Preserve checkpoint lineage while explicitly recording execution changes."""
+    current_source=binding['source']['train.py']
+    allowed={current_source,ELASTIC_GPU_PREVIOUS_SHA}
+    old=previous.get('signature_binding')
+    if old is None:
+        # Legacy run metadata records world size separately from its signature.
+        for source in allowed:
+            candidate=dict(binding,world_size=previous.get('world_size'),
+                source=dict(binding['source'],**{'train.py':source}))
+            if digest(candidate)==saved['signature']:
+                old=candidate;break
+    if (old is None or digest(old)!=saved['signature']
+            or previous.get('training_signature')!=saved['signature']
+            or old.get('features')!=binding['features']
+            or saved.get('feature_fingerprint')!=binding['features']
+            or old.get('config')!=binding['config']
+            or old.get('source',{}).get('model.py')!=binding['source']['model.py']
+            or old.get('source',{}).get('train.py') not in allowed
+            or previous.get('executed_train_source_sha256',ELASTIC_GPU_PREVIOUS_SHA) not in allowed
+            or not isinstance(old.get('world_size'),int) or old['world_size']<1):
+        raise ValueError('Training configuration/source/data changed; choose a new --output')
+    return saved['signature'],old
 
 
 def arguments(argv=None):
@@ -128,18 +154,30 @@ def run(args):
         optimizer=torch.optim.AdamW(module.parameters(),lr=config['learning_rate'],weight_decay=config['weight_decay'])
         # Fixed source + data/weights binding prevents accidental incompatible resumes.
         train_config=training_config_identity({k:v for k,v in config.items() if k not in ('epochs','output')})
-        signature=digest(dict(features=fingerprint,config=train_config,world_size=world,
-            source={name:compatible_source_sha(Path(__file__).with_name(name)) for name in ('model.py','train.py')}))
+        binding=dict(features=fingerprint,config=train_config,world_size=world,
+            source={name:compatible_source_sha(Path(__file__).with_name(name)) for name in ('model.py','train.py')})
+        signature=digest(binding)
+        previous={};transitions=[]
         start=0;best=float('inf');last=output/'last.pt'
         if last.exists():
             saved=torch.load(last,map_location='cpu',weights_only=False)
-            if saved['signature']!=signature:raise ValueError('Training configuration/source/GPU count changed; choose a new --output')
+            previous=json.loads((output/'run_config.json').read_text())
+            signature,binding=resume_signature(binding,saved,previous)
+            transitions=list(previous.get('execution_transitions',[]))
+            if (previous['world_size']!=world or
+                    previous.get('executed_train_source_sha256')!=sha256(__file__)):
+                transitions.append(dict(previous_world_size=previous['world_size'],world_size=world,
+                    previous_source_sha256=previous.get('executed_train_source_sha256',ELASTIC_GPU_PREVIOUS_SHA),
+                    source_sha256=sha256(__file__),checkpoint_sha256=sha256(last),
+                    resume_epoch=saved['epoch']+1,updated_unix=time.time()))
             module.load_state_dict(saved['model']);optimizer.load_state_dict(saved['optimizer'])
             start=saved['epoch']+1;best=saved['best_val_mae_m']
         model=DistributedDataParallel(module,device_ids=[local_rank] if device.type=='cuda' else None) if world>1 else module
         if rank==0:
             atomic_json(output/'run_config.json',dict(config=config,world_size=world,feature_fingerprint=fingerprint,
                 training_signature=signature,train_counts=train_counts,training_splits=splits,
+                signature_binding=binding,executed_train_source_sha256=sha256(__file__),
+                execution_transitions=transitions,global_batch_size=world*config['batch_per_gpu'],
                 trainable_parameters=sum(p.numel() for p in module.parameters()),
                 frozen_modules=['DINOv3','FPN','RPN','detector ROI pool/box head/predictor']))
         total_steps=len(loader)*config['epochs']

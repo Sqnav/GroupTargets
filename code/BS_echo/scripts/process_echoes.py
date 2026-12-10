@@ -134,12 +134,12 @@ def process_frame(job):
     return 'written'
 
 
-def main(default_window='rectangular'):
+def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--input-dir', type=Path, default=WORKSPACE/'data')
     p.add_argument('--output-dir', type=Path)
     p.add_argument('--config', type=Path, default=ROOT/'configs/processing.json')
-    p.add_argument('--window', choices=('rectangular', 'hann'), default=default_window)
+    p.add_argument('--window', choices=('rectangular',), default='rectangular')
     p.add_argument('--workers', type=int, default=4)
     p.add_argument('--start', type=int, default=1)
     p.add_argument('--count', type=int)
@@ -151,7 +151,7 @@ def main(default_window='rectangular'):
     a = p.parse_args()
     if not 1 <= a.workers <= 64 or a.start < 1 or (a.count is not None and a.count < 1):
         p.error('Positive start/count and 1..64 workers required')
-    default_output = 'radar_spectra_hann' if a.window == 'hann' else 'radar_spectra'
+    default_output = 'radar_spectra'
     source, output = real(a.input_dir), real(a.output_dir or WORKSPACE/'results/BS_echo'/default_output)
     if source == output or output.is_relative_to(source) or source.is_relative_to(output):
         p.error('Input and output directories must be separate')

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Shared durable episode stages; the parallel builder is the sole CLI."""
 from runtime_layout import directory as _directory
-import copy,csv,hashlib,io,json,math,os,re,shutil,signal,subprocess,tempfile,time,uuid
+import copy,csv,hashlib,io,json,math,os,re,shutil,signal,subprocess,tempfile,time,uuid,threading
 from contextlib import contextmanager,nullcontext
 from pathlib import Path
+from collections import OrderedDict
+from functools import lru_cache
 from plan_preview_paths import is_preview_only_output, relocate_plan_preview,check_real_path
 from capture_output_paths import archive_capture_output
 from echo_config_compat import select_episode_config, config_identity, validate_frozen_plan, echo_path, read_episode_config
@@ -11,6 +13,164 @@ SOURCE_ROOT=Path(__file__).resolve().parents[1]
 ROOT=SOURCE_ROOT
 PYTHON='/data7/ysq/GroupTargets/.venv/bin/python'
 CHILD_STOP_TIMEOUTS=(30.,10.,5.)
+
+# Successful process-local checks. Production plan/capture checks may also
+# reuse a stat-bound on-disk proof made by an earlier complete validation.
+# IQ reuse has a separate proof made only after complete numeric/SHA validation.
+# Final publication always performs its independent complete checks.
+_READY_CHECKS=OrderedDict()
+_PLAN_CHECKS=OrderedDict()
+_RGB_CHECKS=OrderedDict()
+_CHECK_LOCK=threading.RLock()
+_VALIDATION_ENVIRONMENTS={}
+
+
+def _file_stamp(path):
+    path=Path(path);check_real_path(path)
+    st=path.stat()
+    return (st.st_dev,st.st_ino,st.st_mode,st.st_size,st.st_mtime_ns,st.st_ctime_ns)
+
+
+@lru_cache(maxsize=32)
+def _mesh_dependencies(catalog,stamp):
+    return tuple(Path(a['source_vertex_map']) for a in json.loads(Path(catalog).read_text())['assets'])
+
+
+def _validation_stamp():
+    # Scheduling cannot change a successful image/geometry validation. Its
+    # full SHA remains frozen by the production implementation contract.
+    files=[p for p in (SOURCE_ROOT/'scripts').rglob('*.py')
+           if p!=SOURCE_ROOT/'scripts/build_dataset_parallel.py']
+    files+=list((SOURCE_ROOT/'configs').glob('*.json'))
+    catalog=SOURCE_ROOT/'configs/visibility_mesh_sources.json'
+    files.extend(_mesh_dependencies(str(catalog),_file_stamp(catalog)))
+    stamp=tuple((str(p),_file_stamp(p)) for p in sorted(set(files)))
+    pid=os.getpid()
+    if _VALIDATION_ENVIRONMENTS.setdefault(pid,stamp)!=stamp:
+        raise RuntimeError('Validation source/config/mesh dependencies changed; restart required')
+    return stamp
+
+
+def _cache_put(cache,key,value,limit=4096):
+    with _CHECK_LOCK:
+        cache[key]=value
+        cache.move_to_end(key)
+        if len(cache)>limit:cache.popitem(last=False)
+
+
+def _validated_rgb(path,width,height):
+    """A process-local content proof; no image buffers or disk cache retained.
+
+    ctime catches same-size rewrites even if mtime is restored. Changing expected
+    dimensions or PID requires a fresh decode. Failed/unstable reads never cache.
+    """
+    import cv2
+    import numpy as np
+    key=(os.getpid(),str(path),width,height);stamp=_file_stamp(path)
+    with _CHECK_LOCK:
+        previous=_RGB_CHECKS.get(key)
+        if previous is not None and previous[0]==stamp:
+            _RGB_CHECKS.move_to_end(key)
+            return previous[1]
+    raw=Path(path).read_bytes()
+    image=cv2.imdecode(np.frombuffer(raw,dtype=np.uint8),cv2.IMREAD_UNCHANGED)
+    if image is None or image.ndim!=3 or image.shape[2]!=3:
+        raise ValueError('Invalid RGB image: '+str(path))
+    if width is not None and height is not None and image.shape[:2]!=(height,width):
+        raise ValueError('RGB resolution differs from capture metadata: '+str(path))
+    digest=hashlib.sha256(raw).hexdigest()
+    if _file_stamp(path)!=stamp:raise ValueError('RGB changed during validation: '+str(path))
+    _cache_put(_RGB_CHECKS,key,(stamp,digest),limit=65536)
+    return digest
+
+
+def _validate_plan_once(path,plan):
+    from plan_validation import validate_plan
+    key=(os.getpid(),str(path));stamp=(_file_stamp(path),_validation_stamp())
+    if read(path)!=plan:raise ValueError('Plan changed after it was read')
+    if _PLAN_CHECKS.get(key)==stamp:return
+    validate_plan(plan)
+    if stamp!=(_file_stamp(path),_validation_stamp()):
+        raise ValueError('Plan or validation dependencies changed during validation')
+    _cache_put(_PLAN_CHECKS,key,stamp)
+
+
+@lru_cache(maxsize=32)
+def _audit_dependencies(path,stamp):
+    record=json.loads(Path(path).read_text());old=record.get('old_identity',{});new=record.get('new_identity',{})
+    return tuple(Path(path).parent/'sources'/Path(p).relative_to(SOURCE_ROOT.parent)
+                 for p in old if old[p]!=new.get(p))
+
+
+def _ready_stamp(root,job,name):
+    """Bind cached plan/capture checks to every consumed input and RGB inventory."""
+    data=_directory(root,'data')/name;folder=job/name
+    qualification=folder/'render_qualification.json'
+    # Production render qualifications enumerate all RGB. This optimization is
+    # intentionally unavailable for unqualified captures or legacy depth data.
+    # Only plan/capture receipt contents belong to this proof. Committing IQ
+    # rewrites phase_state.json but must not invalidate unchanged RGB checks.
+    receipt_path=folder/'phase_state.json';check_real_path(receipt_path)
+    receipts=read(receipt_path)
+    capture_receipts=json.dumps({key:receipts.get(key) for key in ('plan','capture')},
+        sort_keys=True,separators=(',',':'),allow_nan=False)
+    q=read(qualification);paths=[
+        _directory(root,'plans')/(name+'.json'),qualification,
+        folder/'render_validation.json',folder/'validation/dataset_validation.json',
+        data/'metadata.json',data/'frames.jsonl',data/'rgb']
+    # Worker-generated echo/settings copies are execution scratch space, not
+    # inputs to a completed RGB/plan proof. The frozen top-level master files
+    # already bind the actual data policy and every station configuration.
+    paths.extend((root/'configs').glob('*.json'))
+    paths.extend(data/p for p in q['inputs']['rgb'])
+    for audit in ('boundary_sampling_upgrade','capture_optimization_upgrade','capture_runtime_upgrade'):
+        p=root/'reports'/audit/'transaction.json'
+        if p.exists():
+            paths.append(p);paths.extend(_audit_dependencies(str(p),_file_stamp(p)))
+    return (_validation_stamp(),hashlib.sha256(capture_receipts.encode()).hexdigest(),
+        tuple((str(p),_file_stamp(p)) for p in sorted(set(paths))))
+
+def _echo_payload_stamp(root,job,name,output=None):
+    """Bind a complete IQ verification to capture, manifests and every file.
+
+    IQ names/stats are relative so a checked worker directory can be atomically
+    published without rereading its unchanged files. No payload bytes are read.
+    """
+    output=Path(output) if output is not None else echo_path(_directory(root,'data'),name)
+    check_real_path(output)
+    meta=read(output/'metadata.json');rows=[json.loads(line) for line in (output/'frames.jsonl').read_text().splitlines() if line.strip()]
+    count=meta.get('planned_frame_count')
+    if (meta.get('status')!='complete' or type(count) is not int or count<2
+            or meta.get('frame_count')!=count or len(rows)!=count):
+        raise ValueError(name+': incomplete IQ cannot have a reusable validation proof')
+    names=[f'frame_{i:05d}.npy' for i in range(count)]
+    if (any(row.get('frame_idx')!=i or row.get('iq_path')!='iq/'+names[i] for i,row in enumerate(rows))
+            or sorted(p.name for p in (output/'iq').iterdir())!=names):
+        raise ValueError(name+': IQ file inventory changed')
+    files=['metadata.json','frames.jsonl','iq']+['iq/'+n for n in names]
+    stamps=tuple((relative,_file_stamp(output/relative)) for relative in files)
+    # Library changes must not reuse old dtype/provenance checks. No CUDA
+    # initialization is required merely to examine completed data.
+    from importlib.metadata import version
+    environment=tuple((package,version(package)) for package in ('numpy','scipy','torch'))
+    return (_ready_stamp(root,job,name),str(output.resolve().relative_to(root.resolve())),environment,stamps)
+
+
+def _echo_stamp(root,job,name):
+    receipt=read(job/name/'phase_state.json',{}).get('echo')
+    encoded=json.dumps(receipt,sort_keys=True,separators=(',',':'),allow_nan=False)
+    return (_echo_payload_stamp(root,job,name),hashlib.sha256(encoded.encode()).hexdigest())
+
+
+def _same_echo_payload(before,after):
+    # Publishing only renames the outer directory. Every file and the IQ
+    # subdirectory retains identity; the old/new paths themselves are checked.
+    return before[0]==after[0] and before[2:]==after[2:]
+
+
+class CaptureInfrastructureError(RuntimeError):
+    """The shared scene setup failed; stop the batch instead of retrying slots."""
+
 PLANNING_TIMING_FIELDS=('planning_seconds','geometry_seconds','station_search_seconds',
                        'guidance_seconds','io_seconds','other_seconds')
 TIMED_STAGES=('plan','capture','validate','echo','verify_echo')
@@ -355,6 +515,13 @@ class Builder:
                 raise
             finally:
                 if child.poll() is not None:self.child=None
+        if stage=='capture' and result==78:
+            with log.open('rb') as stream:
+                stream.seek(max(0,log.stat().st_size-8192))
+                lines=stream.read().decode(errors='replace').splitlines()
+            cause=next((line for line in reversed(lines) if line.startswith(('Batch error:','Capture infrastructure error:'))),
+                       'Scene initialization or ownership check failed')
+            raise CaptureInfrastructureError(f'{cause}; see {log}')
         if result:raise RuntimeError(f'{stage} failed ({result}); see {log}')
 
     def archive_partial(self,name,folder):
@@ -387,7 +554,9 @@ class Builder:
         if qualification.exists():
             from render_planning import verify_qualification
             try:
-                verify_qualification(ROOT,name,self.job/name,SOURCE_ROOT)
+                verify_qualification(ROOT,name,self.job/name,SOURCE_ROOT,
+                    allow_resume=getattr(self.args,'production_root',None) is not None
+                        and not getattr(self.args,'status',False))
                 inputs['render_qualification']=file_sha256(qualification)
             except (OSError,ValueError,KeyError,TypeError):inputs['render_qualification']=None
         elif getattr(self.args,'render_qualified_planning',False):inputs['render_qualification']=None
@@ -675,19 +844,190 @@ class Builder:
         state.update(status='ready',archived_unix=time.time());save(generation/'state.json',state)
         return context
 
+    def planned_resume_candidate(self,number):
+        """Light scheduling check, NEVER a replacement for the final barrier.
+
+        Read manifests and stat RGB, but defer pixel hashing/decoding and plan
+        geometry to ordinary stage verification. This only keeps already-passed
+        rendered plans out of the work queue; it cannot authorize production.
+        """
+        if not (getattr(self.args,'planning_root',None) is not None
+                and getattr(self.args,'render_qualified_planning',False)):
+            return self.phase_ready(number,'plan')
+        name=f'episode_{number:06d}';folder=self.job/name;data=_directory(ROOT,'data')/name
+        try:
+            from render_planning import VERSION,capture_sources,digest
+            receipts=read(folder/'phase_state.json',{});receipt=receipts.get('plan',{})
+            capture=receipts.get('capture',{});qpath=folder/'render_qualification.json'
+            q=read(qpath,{})
+            if (receipt.get('status')!='passed' or capture.get('status')!='passed'
+                    or q.get('version')!=VERSION or q.get('status')!='passed' or q.get('episode')!=name):return False
+            inputs=q['inputs']
+            # Historical capture-source migrations use their existing complete
+            # authentication, not a new lightweight compatibility shortcut.
+            if inputs['capture_sources']!=capture_sources(SOURCE_ROOT):
+                return self.phase_ready(number,'plan')
+            plan_path=_directory(ROOT,'plans')/(name+'.json');plan=read(plan_path)
+            meta=read(data/'metadata.json');rows=[json.loads(s) for s in (data/'frames.jsonl').read_text().splitlines()]
+            expected=len(plan['frames']);report=read(folder/'validation/dataset_validation.json')
+            if (expected<2 or inputs['frames']!=expected or receipt['frames']!=expected or capture['frames']!=expected
+                    or meta.get('status')!='complete' or meta.get('frame_count')!=expected or len(rows)!=expected
+                    or [r['frame_idx'] for r in rows]!=list(range(expected)) or not report.get('passed')
+                    or report.get('frame_count')!=expected):return False
+            paths={'plan_sha256':plan_path,'metadata_sha256':data/'metadata.json','frames_sha256':data/'frames.jsonl',
+                   'validation_sha256':folder/'validation/dataset_validation.json','image_settings_sha256':ROOT/'configs/airsim_settings.json'}
+            if any(file_sha256(path)!=inputs[key] for key,path in paths.items()):return False
+            qualification_sha=file_sha256(qpath)
+            config,_=self.episode_echo_config(name)
+            if (receipt['inputs'].get('plan')!=inputs['plan_sha256']
+                    or receipt['inputs'].get('radar_config')!=config_identity(config,name)
+                    or receipt['inputs'].get('render_qualification')!=qualification_sha
+                    or capture['inputs'].get('render_qualification')!=qualification_sha
+                    or inputs['policy_sha256']!=digest(plan['metadata']['render_quality_policy'])
+                    or inputs['capture_render_settings']!=meta['capture_render_settings']):return False
+            names=[row['rgb_path'] for row in rows]
+            if len(set(names))!=expected or set(names)!=set(inputs['rgb']):return False
+            for relative in names:
+                path=data/relative;check_real_path(path)
+                if (Path(relative).is_absolute() or '..' in Path(relative).parts or not path.is_file()
+                        or not path.resolve().is_relative_to(data.resolve())
+                        or path.stat().st_size!=inputs['rgb'][relative]['bytes']):return False
+            if {str(p.relative_to(data)) for p in (data/'rgb').iterdir() if p.is_file()}!=set(names):return False
+            return True
+        except (OSError,ValueError,RuntimeError,KeyError,TypeError,IndexError,AttributeError):return False
+
+    def reusable_capture_check(self,name):
+        """Reuse a fully checked capture proof only while all bound stats match."""
+        if getattr(self.args,'production_root',None) is None:return False
+        key=(os.getpid(),str(ROOT),str(self.job),name,'capture')
+        previous=_READY_CHECKS.get(key)
+        if previous is None:return False
+        try:return previous==_ready_stamp(ROOT,self.job,name)
+        except (OSError,ValueError,RuntimeError,KeyError,TypeError):return False
+
     def phase_ready(self,number,phase):
         name=f'episode_{number:06d}'
         try:
+            cacheable=(getattr(self.args,'production_root',None) is not None and phase in ('plan','capture','echo')
+                and (self.job/name/'render_qualification.json').is_file())
+            if phase=='echo' and rebuild_state(self.job,name) is not None:cacheable=False
+            if cacheable:
+                from plan_validation import capture_requires_depth
+                cacheable=not capture_requires_depth(read(_directory(ROOT,'data')/name/'metadata.json'))
+            key=(os.getpid(),str(ROOT),str(self.job),name,phase)
+            stamp_function=_echo_stamp if phase=='echo' else _ready_stamp
+            stamp=stamp_function(ROOT,self.job,name) if cacheable else None
+            cache_schema='production_echo_stat_resume_v1' if phase=='echo' else 'production_phase_stat_resume_v2'
+            if cacheable and _READY_CHECKS.get(key)==stamp:return True
+            persistent=cacheable and not getattr(self.args,'status',False)
+            if persistent:
+                from render_planning import digest,resume_check_matches,save_resume_check
+                signature=digest(stamp);cache=self.job/name/'resume_checks'/f'{phase}.json'
+                if resume_check_matches(cache,cache_schema,signature):
+                    _cache_put(_READY_CHECKS,key,stamp)
+                    return True
             receipt=read(self.job/name/'phase_state.json',{}).get(phase,{})
             if (receipt.get('status')!='passed' or receipt.get('inputs')!=self.receipt_inputs(name,phase)
                     or any(value is None for value in receipt.get('inputs',{}).values())):return False
-            outputs=self.phase_outputs(name,phase)
-            return (receipt.get('frames')==outputs['frames']
+            outputs=(self.qualified_capture_outputs(name) if cacheable and phase=='capture' else None)
+            if outputs is None:outputs=self.phase_outputs(name,phase)
+            passed=(receipt.get('frames')==outputs['frames']
                 and (receipt.get('outputs') is None or receipt['outputs']==outputs))
+            if passed and cacheable:
+                if stamp!=stamp_function(ROOT,self.job,name):
+                    raise ValueError('Stage inputs changed during full validation')
+                _cache_put(_READY_CHECKS,key,stamp)
+                if persistent:save_resume_check(cache,cache_schema,signature)
+            return passed
         except (OSError,ValueError,RuntimeError,KeyError,TypeError,IndexError,AttributeError,EOFError):return False
+
+    def qualified_capture_outputs(self,name):
+        """Summarize the same bytes already accepted by rendered-capture QA.
+
+        This is a content-bound proof, never just a 'passed' flag. The verifier
+        checks every RGB identity (or its exact file-attribute cache), the plan,
+        camera metadata, frame inventory and frozen quality/geometry sources.
+        Changed legacy validator sources and depth captures retain full checks.
+        """
+        from render_planning import verify_qualification,capture_sources
+        from plan_validation import capture_requires_depth
+        folder=self.job/name;data=_directory(ROOT,'data')/name
+        if getattr(self.args,'production_root',None) is None or rebuild_state(self.job,name) is not None:
+            return None
+        meta=read(data/'metadata.json')
+        if capture_requires_depth(meta):return None
+        qualification=verify_qualification(ROOT,name,folder,SOURCE_ROOT,allow_resume=True)
+        inputs=qualification['inputs']
+        if inputs.get('capture_sources')!=capture_sources(SOURCE_ROOT):return None
+        plan_path=_directory(ROOT,'plans')/(name+'.json');plan=read(plan_path)
+        frames=plan['frames'];expected=len(frames)
+        rows=[json.loads(line) for line in (data/'frames.jsonl').read_text().splitlines() if line.strip()]
+        report=read(folder/'validation/dataset_validation.json',{})
+        if (expected<2 or inputs['frames']!=expected or len(rows)!=expected
+                or any(row.get('frame_idx')!=i for i,row in enumerate(frames))
+                or any(row.get('frame_idx')!=i for i,row in enumerate(rows))
+                or meta.get('status')!='complete' or meta.get('frame_count')!=expected
+                or report.get('passed') is not True or report.get('episode_count')!=1
+                or report.get('frame_count')!=expected or len(report.get('episodes',[]))!=1
+                or report['episodes'][0].get('episode')!=name or report['episodes'][0].get('passed') is not True
+                or len({row['rgb_path'] for row in rows})!=expected
+                or {row['rgb_path'] for row in rows}!=set(inputs['rgb'])):
+            raise ValueError(name+': qualified capture summary no longer matches the original payload')
+        files={}
+        for path,key in ((plan_path,'plan_sha256'),(data/'metadata.json','metadata_sha256'),
+                         (data/'frames.jsonl','frames_sha256')):
+            actual=file_sha256(path)
+            if actual!=inputs[key]:raise ValueError(name+': qualified capture input changed')
+            files[str(path)]=actual
+        for relative,item in inputs['rgb'].items():files[str(data/relative)]=item['sha256']
+        return dict(version=1,frames=expected,files=files)
+
+    def echo_outputs(self,name):
+        """Consume the just-completed generator check, or validate IQ once.
+
+        A report/complete flag alone cannot enter the no-reread branch. Only
+        the successful check-only command bounded by identical before/after
+        payload snapshots authorizes it, in this worker invocation.
+        """
+        capture=self.qualified_capture_outputs(name)
+        if capture is None:capture=self.phase_outputs(name,'capture')
+        output=echo_path(_directory(ROOT,'data'),name)
+        stamp=_echo_payload_stamp(ROOT,self.job,name)
+        proof=getattr(self,'_verified_echo_payload',None)
+        verified=(proof is not None and proof[0]==name and _same_echo_payload(proof[1],stamp))
+        meta=read(output/'metadata.json');rows=[json.loads(line) for line in (output/'frames.jsonl').read_text().splitlines() if line.strip()]
+        captured=[json.loads(line) for line in (_directory(ROOT,'data')/name/'frames.jsonl').read_text().splitlines() if line.strip()]
+        if len(rows)!=capture['frames'] or len(captured)!=len(rows):raise ValueError(name+': IQ/capture frame count differs')
+        shape=meta.get('provenance',{}).get('config',{}).get('iq_shape')
+        if not isinstance(shape,list) or not shape or any(type(n) is not int or n<=0 for n in shape):
+            raise ValueError(name+': missing IQ shape')
+        files=dict(capture['files'])
+        for relative in ('metadata.json','frames.jsonl'):files[str(output/relative)]=file_sha256(output/relative)
+        if meta.get('frames_sha256')!=files[str(output/'frames.jsonl')]:raise ValueError(name+': IQ manifest hash differs')
+        optical=getattr(self.args,'observer_reference','body')=='camera_optical_center'
+        for row,frame in zip(rows,captured):
+            path=output/row['iq_path'];expected=row.get('iq_sha256')
+            if not isinstance(expected,str) or len(expected)!=64:raise ValueError(name+': missing IQ checksum')
+            if not verified:
+                import numpy as np
+                raw=path.read_bytes()
+                if hashlib.sha256(raw).hexdigest()!=expected:raise ValueError(name+': IQ checksum differs')
+                iq=np.load(io.BytesIO(raw),allow_pickle=False)
+                if tuple(iq.shape)!=tuple(shape) or iq.dtype!=np.dtype('complex64') or not np.isfinite(iq).all():
+                    raise ValueError(name+': invalid IQ shape, dtype or values')
+            position=frame['camera']['camera_position_ned'] if optical else frame['observer']['position_ned']
+            if row.get('observer_reference',{}).get('position_ned_m')!=position:raise ValueError(name+': IQ observer reference differs')
+            files[str(path)]=expected
+        if not _same_echo_payload(stamp,_echo_payload_stamp(ROOT,self.job,name)):
+            raise ValueError(name+': inputs changed during IQ verification')
+        return dict(version=1,frames=len(rows),files=files)
 
     def phase_outputs(self,name,phase):
         """Reopen real stage payloads; a receipt or directory alone is insufficient."""
+        if (phase=='echo' and getattr(self.args,'production_root',None) is not None
+                and (self.job/name/'render_qualification.json').is_file()
+                and rebuild_state(self.job,name) is None):
+            return self.echo_outputs(name)
         plan_path=_directory(ROOT,'plans')/(name+'.json');check_real_path(plan_path)
         plan=read(plan_path)
         frames=plan['frames'];expected=len(frames)
@@ -695,7 +1035,7 @@ class Builder:
             raise ValueError(name+': incomplete or unordered plan')
         from plan_validation import validate_plan,capture_requires_depth
         if plan.get('metadata',{}).get('motion_policy',{}).get('version') in ('clear_approach_v3','clear_approach_v4','expert_follow_v1'):
-            validate_plan(plan)
+            _validate_plan_once(plan_path,plan)
         files={str(plan_path):file_sha256(plan_path)}
         if phase=='plan':return dict(version=1,frames=expected,files=files)
         data=_directory(ROOT,'data')/name;meta=read(data/'metadata.json')
@@ -707,8 +1047,7 @@ class Builder:
                 or not report['episodes'][0].get('passed')
                 or any(row.get('frame_idx')!=i for i,row in enumerate(rows))):
             raise ValueError(name+': incomplete capture or failed validation')
-        import cv2
-        import numpy as np
+        _validation_stamp()
         def payload(path,owner):
             check_real_path(path)
             if not path.is_file() or not path.resolve().is_relative_to(owner.resolve()):
@@ -717,18 +1056,17 @@ class Builder:
             return raw
         for relative in ('metadata.json','frames.jsonl'):payload(data/relative,data)
         for row in rows:
-            raw=payload(data/row['rgb_path'],data)
-            image=cv2.imdecode(np.frombuffer(raw,dtype=np.uint8),cv2.IMREAD_UNCHANGED)
-            if image is None or image.ndim!=3 or image.shape[2]!=3:
-                raise ValueError(name+': invalid RGB image')
+            path=data/row['rgb_path'];check_real_path(path)
+            if not path.is_file() or not path.resolve().is_relative_to(data.resolve()):
+                raise ValueError('Missing payload or path escapes its episode: '+str(path))
             width=meta.get('image_width',meta.get('resolution',[None,None])[0])
             height=meta.get('image_height',meta.get('resolution',[None,None])[1])
-            if width is not None and height is not None and image.shape[:2]!=(height,width):
-                raise ValueError(name+': RGB resolution differs from capture metadata')
+            files[str(path)]=_validated_rgb(path,width,height)
             if capture_requires_depth(meta):
                 from validate_dataset import validated_depth
                 path=data/row['depth_path'];payload(path,data);validated_depth(path,meta)
         if phase=='capture':return dict(version=1,frames=expected,files=files)
+        import numpy as np
         output=echo_path(_directory(ROOT,'data'),name);echo_meta=read(output/'metadata.json')
         echoes=[json.loads(line) for line in (output/'frames.jsonl').read_text().splitlines() if line.strip()]
         if (echo_meta.get('status')!='complete' or echo_meta.get('frame_count')!=expected
@@ -755,15 +1093,46 @@ class Builder:
         return ('scripts/optical_echoes.py' if getattr(self.args,'observer_reference','body')=='camera_optical_center'
             else 'scripts/generate_observer_echoes.py')
 
+    def verified_echo_receipt_inputs(self,name,stamp):
+        # The successful generator check authenticated this exact provenance.
+        # Reconstruct the same scoped config as select_episode_config without
+        # launching a second CPU provenance verifier for the same bytes.
+        proof=getattr(self,'_verified_echo_payload',None)
+        if proof is None or proof[0]!=name or not _same_echo_payload(proof[1],stamp):return None
+        output=echo_path(_directory(ROOT,'data'),name)
+        config=copy.deepcopy(read(output/'metadata.json').get('provenance',{}).get('config'))
+        if not isinstance(config,dict) or not isinstance(config.get('station'),dict):return None
+        station=config.pop('station');config.update(station_defaults=station,stations={name:station})
+        data=_directory(ROOT,'data')/name;folder=self.job/name
+        paths=dict(plan=_directory(ROOT,'plans')/(name+'.json'),metadata=data/'metadata.json',
+            frames=data/'frames.jsonl',validation=folder/'validation/dataset_validation.json',
+            render_qualification=folder/'render_qualification.json')
+        inputs={key:file_sha256(path) for key,path in paths.items()}
+        inputs['radar_config']=config_identity(config,name)
+        return inputs
+
     def record_phase(self,name,phase,**values):
         path=self.job/name/'phase_state.json'
         state=read(path,{})
-        inputs=self.receipt_inputs(name,phase)
+        reusable_echo=(phase=='echo' and getattr(self.args,'production_root',None) is not None
+            and (self.job/name/'render_qualification.json').is_file() and rebuild_state(self.job,name) is None)
+        before=_echo_payload_stamp(ROOT,self.job,name) if reusable_echo else None
+        inputs=self.verified_echo_receipt_inputs(name,before) if reusable_echo else None
+        if inputs is None:inputs=self.receipt_inputs(name,phase)
         if any(value is None for value in inputs.values()):
             raise RuntimeError(f'{name}: cannot record passing {phase} receipt with invalid inputs/config')
-        outputs=self.phase_outputs(name,phase)
+        outputs=(self.qualified_capture_outputs(name) if phase=='capture' else None)
+        if outputs is None:outputs=self.phase_outputs(name,phase)
+        if reusable_echo and not _same_echo_payload(before,_echo_payload_stamp(ROOT,self.job,name)):
+            raise ValueError(name+': IQ changed before receipt commit')
         state[phase]=dict(status='passed',finished_unix=time.time(),inputs=inputs,outputs=outputs,**values)
         save(path,state)
+        if reusable_echo:
+            from render_planning import digest,save_resume_check
+            stamp=_echo_stamp(ROOT,self.job,name)
+            if not _same_echo_payload(before,stamp[0]):raise ValueError(name+': IQ changed during receipt commit')
+            save_resume_check(self.job/name/'resume_checks/echo.json','production_echo_stat_resume_v1',digest(stamp))
+            _cache_put(_READY_CHECKS,(os.getpid(),str(ROOT),str(self.job),name,'echo'),stamp)
         return state[phase]
 
     def episode(self,number,phase='all'):
@@ -818,7 +1187,7 @@ class Builder:
             raise RuntimeError('Rebuild requires one model per group and a 100m horizontal map margin')
         if planned['metadata'].get('motion_policy',{}).get('version') in ('clear_approach_v3','clear_approach_v4','expert_follow_v1'):
             from plan_validation import validate_plan
-            validate_plan(planned)
+            _validate_plan_once(plan,planned)
         else:
             if planned['metadata'].get('group_size_policy')!='fixed_per_formation':
                 raise RuntimeError('Rebuild requires fixed per-formation member counts')
@@ -880,11 +1249,21 @@ class Builder:
         self.command('echo',[PYTHON,'-u',self.echo_generator_script(),'--data-dir',str(_directory(ROOT,'data')),
             '--episode',name,'--config',str(echo_config),'--output-dir',str(echo_output),
             '--workers','1','--report-dir',str(folder),'--reserve-gib',str(self.args.reserve_gib),'--no-progress'],folder,1800)
-        # Re-open all committed IQ and validate hashes, shape and frame count.
+        # One full generator verification, reused by receipt creation and later
+        # dispatch/barriers only while every bound input remains unchanged.
+        self._verified_echo_payload=None
+        snapshot_root=getattr(self,'active_output',echo_output)
+        track_verification=(getattr(self.args,'production_root',None) is not None
+            and (folder/'render_qualification.json').is_file() and rebuild_state(self.job,name) is None)
+        before=(_echo_payload_stamp(ROOT,self.job,name,echo_path(snapshot_root,name)) if track_verification else None)
         self.command('verify_echo',[PYTHON,'-u',self.echo_generator_script(),'--data-dir',str(_directory(ROOT,'data')),
             '--episode',name,'--config',str(echo_config),'--output-dir',str(echo_output),
             '--workers','1','--report-dir',str(folder),'--reserve-gib',str(self.args.reserve_gib),'--check-only','--no-progress'],folder,600)
         self.publish_echo_output(name,echo_output)
+        if track_verification:
+            after=_echo_payload_stamp(ROOT,self.job,name)
+            if not _same_echo_payload(before,after):raise ValueError(name+': IQ changed during generator verification/publication')
+            self._verified_echo_payload=(name,after)
         actual=read(data/'metadata.json');echo=read(echo_path(_directory(ROOT,'data'),name)/'metadata.json')
         validation=read(folder/'validation/dataset_validation.json')
         if actual.get('status')!='complete' or actual.get('frame_count')!=expected or not validation['passed']:

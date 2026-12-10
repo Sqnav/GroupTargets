@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Project-owned entry for the real, unmodified original City10 package.
+# Do not run the shared City_10.sh: it chmods the shared executable.
+set -euo pipefail
+scene_root=/data7/ysq/OurVLN/Env/City_10/LinuxNoEditor
+scene_binary="$scene_root/City_10/Binaries/Linux/City_10"
+pak_root="$scene_root/City_10/Content/Paks"
+
+if [[ ! -x "$scene_binary" ]]; then
+  echo "[scene] Missing executable: $scene_binary" >&2
+  exit 1
+fi
+shopt -s nullglob
+packages=("$pak_root"/*.pak)
+if (( ${#packages[@]} != 1 )) || [[ ${packages[0]} != "$pak_root/City_10-LinuxNoEditor.pak" ]]; then
+  echo '[scene] Original-black capture requires exactly the original City10 pak; check added patches.' >&2
+  exit 1
+fi
+if ! sha256sum --check --status <<'CHECKSUMS'
+2b120b70d71bc225cc0047343ec1d9bf1e57b3d89d6b1702206906c84c16eadf  /data7/ysq/OurVLN/Env/City_10/LinuxNoEditor/City_10/Binaries/Linux/City_10
+db100823a93500b966562534845b1e63ed1a961caa9ce1edc58bd994e5b588c2  /data7/ysq/OurVLN/Env/City_10/LinuxNoEditor/City_10/Content/Paks/City_10-LinuxNoEditor.pak
+CHECKSUMS
+then
+  echo '[scene] City10 executable or original package changed; refusing unverified capture.' >&2
+  exit 1
+fi
+if [[ ${1:-} == --check-only && $# == 1 ]]; then
+  libraries=$(ldd "$scene_binary")
+  if [[ $libraries == *'not found'* ]]; then
+    echo '[scene] City10 has missing runtime libraries:' >&2
+    echo "$libraries" >&2
+    exit 1
+  fi
+  echo '[scene] 原始 City10 程序、资源包和动态库检查通过（未启动场景）。'
+  exit 0
+fi
+private_userdir=0
+for argument in "$@"; do
+  case "$argument" in -userdir=/*) private_userdir=1 ;; esac
+done
+if (( private_userdir == 0 )); then
+  echo '[scene] Launch via build_dataset.sh; an isolated -userdir is required.' >&2
+  exit 1
+fi
+exec "$scene_binary" City_10 "$@"

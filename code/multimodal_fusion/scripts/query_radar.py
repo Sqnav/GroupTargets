@@ -184,13 +184,9 @@ def process_episode(job):
                 frame=dict(frame,members=[dict(member,depth_std_raw_m=member['depth_std_m'],
                     depth_std_m=member['depth_std_m']*job['config']['sigma_calibration']['scale'] if member['depth_std_m'] is not None else None)
                     for member in frame['members']])
-            iq_sha, physical_config = None, None
             for window, directory in job['radar'].items():
                 path = Path(directory)/name/f"frame_{frame['frame_idx']:05d}.h5"
                 receipt, source = source_receipt(path, frame['frame_idx'], window)
-                if iq_sha is not None and iq_sha != receipt['source_iq_sha256']:
-                    raise ValueError('Rectangular and Hann inputs come from different IQ echoes')
-                iq_sha = receipt['source_iq_sha256']
                 if job['radar_metadata'][window]['sources'][name]['metadata_sha256'] != coordinate.get('extrinsics_sha256'):
                     raise ValueError('Radar and V2G belong to different episode metadata')
                 binding = dict(implementation_sha256=job['implementation'], config_sha256=digest(job['config']),
@@ -199,11 +195,6 @@ def process_episode(job):
                 output = Path(job['output'])/window/name/f"frame_{frame['frame_idx']:05d}.npz"
                 with RadarVolume(path, job['config']) as radar:
                     verify_same_base(coordinate, radar.attrs)
-                    signature = digest(dict(carrier=radar.attrs['carrier_hz'], bandwidth=radar.attrs['bandwidth_hz'],
-                        pri=radar.attrs['pulse_interval_s'], axes=radar.axes))
-                    if physical_config is not None and physical_config != signature:
-                        raise ValueError('Rectangular and Hann physical radar configurations differ')
-                    physical_config = signature
                     for key in ('schema', 'fingerprint', 'source_iq_sha256', 'frame_idx', 'window'):
                         if radar.attrs.get(key) != receipt[key]:
                             raise ValueError('Radar HDF5/receipt identity differs: ' + key)
@@ -234,8 +225,8 @@ def episode_name(value):
 def build_jobs(args, config, visual_profile):
     visual = Path(args.visual_root).resolve()
     output = Path(args.output).resolve()
-    roots = dict(rectangular=Path(args.radar_rectangular).resolve(), hann=Path(args.radar_hann).resolve())
-    roots = {key: str(path) for key, path in roots.items() if args.window == 'both' or args.window == key}
+    roots = dict(rectangular=Path(args.radar_rectangular).resolve())
+    roots = {key: str(path) for key, path in roots.items() if args.window == key}
     for source in (visual, *(Path(p) for p in roots.values())):
         if output.is_relative_to(source) or source.is_relative_to(output):
             raise ValueError('Output must be separate from all source directories')
@@ -371,9 +362,8 @@ def main(argv=None):
     parser.add_argument('--sigma-calibration-file',help='Verified compatible TRAIN OOF scale receipt; changes invalidate D1/D2 evidence')
     parser.add_argument('--visual-root', default=str(PROJECT/'results/uav_vision'))
     parser.add_argument('--radar-rectangular', default=str(PROJECT/'results/BS_echo/radar_spectra'))
-    parser.add_argument('--radar-hann', default=str(PROJECT/'results/BS_echo/radar_spectra_hann'))
     parser.add_argument('--output', default=str(PROJECT/'results/joint_processing/radar_queries'))
-    parser.add_argument('--window', choices=('rectangular', 'hann', 'both'), default='both')
+    parser.add_argument('--window', choices=('rectangular',), default='rectangular')
     parser.add_argument('--workers', type=int, default=8, help='CPU episode workers; bounded local HDF5 reads')
     parser.add_argument('--episode', action='append', type=episode_name, help='Repeatable; number or episode_XXXXXX')
     parser.add_argument('--frame', action='append', type=int, help='Repeatable frame index within each selected episode')

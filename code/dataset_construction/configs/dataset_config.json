@@ -35,10 +35,10 @@
   "body_frame": "full attitude forward/right/down",
   "source_repository": "/data7/ysq/GroupTargets/code/dataset_construction",
   "notes": [
-    "New scenes use clear_approach_v4; historical frozen episodes retain their own geometry and motion policies.",
-    "Ten formations with 5-10 members; each 0.85-1.15 axis deformation is followed by normalization to 4-8m minimum centre spacing.",
-    "Observer travels 3.0m and members 2.5m per one-second frame, at most32 frames; no constant-range tracking tail.",
-    "View azimuth covers360deg and relative elevation -15..15deg; initial observer AGL15-35m; initial range uses80-95% of its legal interval.",
+    "New scenes use expert_follow_v1; historical frozen episodes retain their own geometry and motion policies.",
+    "Seven horizontal formations with fixed counts covering5-10: line6, v7, ring8, grid9 (3x3), cross5, diamond8, double_column10 (2x5); axis deformation0.85-1.15 followed by normalization to5-10m minimum centre spacing.",
+    "Observer maximum speed3.0m/s, group speed2.5m/s, physical frame interval1s; 30-60 total frames including20-30 consecutively qualified follow frames.",
+    "Observer fixed upward pitch15-30deg, all members at least2m above camera; initial observer AGL15-35m; initial range uses80-95% of its legal interval.",
     "Every saved pose requires disjoint full render-mesh projected convex hulls, including blades, with2px separating-axis gap and8px image margin. This is not a claim about unsaved between-frame poses.",
     "Collision envelopes remain unchanged. Capture independently checks actual full poses, segmentation sizes and counts.",
     "Historical training RGB supports engineering gates short5px,long20px,bboxarea96px2,visible64pixels; new viewpoints and detector precision remain uncalibrated.",
@@ -48,11 +48,11 @@
   "target_scale_multiplier": 3,
   "original_source_repository": "/data7/ysq/Worldmodel/code",
   "physics_engine": "ExternalPhysicsEngine",
-  "navigation_step_m": 3.0,
-  "tracking_step_m": 3.0,
-  "target_step_m": 2.5,
+  "navigation_step_m": 5.0,
+  "tracking_step_m": 5.0,
+  "target_step_m": 5.0,
   "frame_interval_s": 1.0,
-  "allow_stationary_actions": true,
+  "allow_stationary_actions": false,
   "min_target_visible_pixels": 64,
   "fov_margin_px": 8,
   "fixed_step_tolerance_m": 0.02,
@@ -61,15 +61,16 @@
   "report_directory": "reports",
   "preview_directory": "previews",
   "group_size_distribution": {
-    "distribution": "discrete_uniform",
-    "values": [
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
-    ]
+    "distribution": "fixed_per_formation",
+    "counts": {
+      "line": 6,
+      "v": 7,
+      "ring": 8,
+      "grid": 9,
+      "cross": 5,
+      "diamond": 8,
+      "double_column": 10
+    }
   },
   "group_structure_distribution": {
     "distribution": "categorical_uniform",
@@ -116,9 +117,9 @@
       0.0
     ]
   },
-  "total_frame_count_policy": "qualified_expert_follow_duration",
-  "frame_count_formula": "causal expert approach then 40-60 consecutively qualified follow frames; minimum60 maximum120",
-  "following_camera_distance_policy": "explicit_goal_distance_band",
+  "total_frame_count_policy": "fixed_speed_full_track_duration",
+  "frame_count_formula": "sample 30-60 full tracking frames; no approach frames; 1 physical second per step; both speed norms exactly 5m/s",
+  "following_camera_distance_policy": "constant_range_track_only",
   "tracking_path_length_reference": "cumulative observer movement after entering tracking",
   "max_observer_yaw_step_deg": 30.0,
   "observer_initial_height_reference": "uniform sampled vertical height above local City10 mesh ground",
@@ -135,15 +136,15 @@
     "vertical_margin_m": 6.0,
     "includes_model_envelope": true
   },
-  "group_size_policy": "sampled_per_formation_v2",
+  "group_size_policy": "fixed_per_formation_v2",
   "formation_spacing_distribution_m": {
     "distribution": "continuous_uniform",
-    "low": 4.0,
-    "high": 8.0,
+    "low": 5.0,
+    "high": 10.0,
     "meaning": "minimum pairwise centre distance"
   },
   "formation_spacing_policy": "sampled_minimum_spacing_v2",
-  "formation_geometry_version": "continuous_ten_formations_v2",
+  "formation_geometry_version": "horizontal_seven_formations_v3",
   "following_camera_distance_distribution_m": {
     "distribution": "visible_interval_conditioned_explicit_goal_band",
     "low": 10.0,
@@ -154,88 +155,28 @@
   "motion_policy_version": "expert_follow_v1",
   "formation_member_count_choices": {
     "line": [
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
+      6
     ],
     "v": [
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
+      7
     ],
     "ring": [
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
+      8
     ],
     "grid": [
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
-    ],
-    "staggered_3d": [
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
+      9
     ],
     "cross": [
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
+      5
     ],
     "diamond": [
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
+      8
     ],
     "double_column": [
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
-    ],
-    "pyramid": [
-      5,
-      6,
-      7,
-      8,
-      9,
-      10
-    ],
-    "helix": [
-      5,
-      6,
-      7,
-      8,
-      9,
       10
     ]
   },
   "training_phases": [
-    "approach",
     "track"
   ],
   "clear_approach": {
@@ -248,16 +189,16 @@
     "near_fov_reserve_m": 2.0,
     "min_target_bbox_size_px": 5.0,
     "min_target_visible_pixels": 64,
-    "minimum_frames": 3,
-    "maximum_frames": 32,
-    "observer_speed_m_s": 3.0,
-    "target_speed_m_s": 2.5,
+    "minimum_frames": 30,
+    "maximum_frames": 60,
+    "observer_speed_m_s": 5.0,
+    "target_speed_m_s": 5.0,
     "min_target_bbox_long_side_px": 20.0,
     "min_target_bbox_area_px": 96.0,
-    "preferred_minimum_frames": 12,
+    "preferred_minimum_frames": 30,
     "initial_far_fraction_bounds": [
-      0.8,
-      0.95
+      0.375,
+      0.375
     ],
     "view_azimuth_candidates": 12,
     "visibility_policy": {
@@ -417,9 +358,9 @@
   },
   "motion_policy": {
     "version": "expert_follow_v1",
-    "navigation_step_m": 3.0,
-    "tracking_step_m": 3.0,
-    "target_step_m": 2.5,
+    "navigation_step_m": 5.0,
+    "tracking_step_m": 5.0,
+    "target_step_m": 5.0,
     "frame_interval_s": 1.0,
     "initial_distance_bounds_m": [
       10.46,
@@ -434,7 +375,6 @@
     "min_target_visible_pixels": 64,
     "clear_visibility_required_all_frames": true,
     "training_phases": [
-      "approach",
       "track"
     ],
     "following_camera_distance_m": null,
@@ -443,7 +383,7 @@
       10.0,
       80.0
     ],
-    "following_distance_policy": "explicit_goal_distance_band",
+    "following_distance_policy": "constant_range_track_only",
     "tracking_path_length_values_m": [
       0.0
     ],
@@ -451,42 +391,43 @@
     "min_target_bbox_long_side_px": 20.0,
     "min_target_bbox_area_px": 96.0,
     "group_occlusion_free_required": true,
-    "minimum_frames": 60,
-    "maximum_frames": 120,
+    "minimum_frames": 30,
+    "maximum_frames": 60,
     "expert_follow_policy": {
       "enabled": true,
       "version": "expert_follow_v1",
-      "observer_max_speed_m_s": 3.0,
-      "target_speed_m_s": 2.5,
+      "observer_max_speed_m_s": 5.0,
+      "target_speed_m_s": 5.0,
       "max_acceleration_m_s2": 0.75,
       "max_yaw_rate_deg_s": 10.0,
       "position_gain_s_inv": 0.45,
       "track_frames_bounds": [
-        40,
+        30,
         60
       ],
-      "minimum_total_frames": 60,
-      "maximum_frames": 120,
+      "minimum_total_frames": 30,
+      "maximum_frames": 60,
       "follow_band_fraction": [
         0.25,
         0.5
       ],
       "hysteresis_fraction": 0.1,
-      "stable_entry_frames": 3,
+      "stable_entry_frames": 1,
       "relative_speed_tolerance_m_s": 0.35,
       "center_tolerance_fraction": 0.12,
       "camera_forward_offset_m": 0.46,
       "action_space": "body_delta_xyz_yaw_deg",
       "initial_height_offset_bounds_m": [
-        -1.0,
-        1.0
+        0.0,
+        0.0
       ],
       "initial_yaw_error_bounds_deg": [
-        -5.0,
-        5.0
-      ]
+        0.0,
+        0.0
+      ],
+      "trajectory_mode": "synchronized_fixed_speed_track_v1"
     },
-    "observer_step_policy": "variable_bounded_by_maximum"
+    "observer_step_policy": "fixed_speed_norm"
   },
   "min_target_bbox_long_side_px": 20.0,
   "min_target_bbox_area_px": 96.0,
@@ -495,10 +436,10 @@
     "distribution": "independent_uniform",
     "low": 0.85,
     "high": 1.15,
-    "post_transform": "renormalize minimum pair distance to sampled4-8m"
+    "post_transform": "renormalize minimum pair distance to sampled5-10m"
   },
   "sampling_coverage": {
-    "version": "balanced_scene_cells_v1",
+    "version": "balanced_fixed_formation_cells_v2",
     "max_scene_draws": 1000,
     "assignment": "deterministic_batch_slot",
     "formation_balance": "fixed_slot",
@@ -518,20 +459,20 @@
     "version": "balanced_relative_geometry_v1",
     "group_center_range_m": [
       50.0,
-      500.0
+      250.0
     ],
     "range_bins_m": [
       [
         50.0,
-        200.0
+        116.66666666666667
       ],
       [
-        200.0,
-        350.0
+        116.66666666666667,
+        183.33333333333334
       ],
       [
-        350.0,
-        500.0
+        183.33333333333334,
+        250.0
       ]
     ],
     "group_center_azimuth_deg": [
@@ -584,35 +525,36 @@
   "expert_follow": {
     "enabled": true,
     "version": "expert_follow_v1",
-    "observer_max_speed_m_s": 3.0,
-    "target_speed_m_s": 2.5,
+    "observer_max_speed_m_s": 5.0,
+    "target_speed_m_s": 5.0,
     "max_acceleration_m_s2": 0.75,
     "max_yaw_rate_deg_s": 10.0,
     "position_gain_s_inv": 0.45,
     "track_frames_bounds": [
-      40,
+      30,
       60
     ],
-    "minimum_total_frames": 60,
-    "maximum_frames": 120,
+    "minimum_total_frames": 30,
+    "maximum_frames": 60,
     "follow_band_fraction": [
       0.25,
       0.5
     ],
     "hysteresis_fraction": 0.1,
-    "stable_entry_frames": 3,
+    "stable_entry_frames": 1,
     "relative_speed_tolerance_m_s": 0.35,
     "center_tolerance_fraction": 0.12,
     "camera_forward_offset_m": 0.46,
     "action_space": "body_delta_xyz_yaw_deg",
     "initial_height_offset_bounds_m": [
-      -1.0,
-      1.0
+      0.0,
+      0.0
     ],
     "initial_yaw_error_bounds_deg": [
-      -5.0,
-      5.0
-    ]
+      0.0,
+      0.0
+    ],
+    "trajectory_mode": "synchronized_fixed_speed_track_v1"
   },
   "render_quality_policy": {
     "enabled": true,
@@ -631,5 +573,18 @@
     "overexposed_luma": 250.0,
     "maximum_joint_underexposed_fraction": 0.95,
     "maximum_joint_overexposed_fraction": 0.95
+  },
+  "observer_view_policy": {
+    "version": "below_group_fixed_pitch_v1",
+    "pitch_bounds_deg": [
+      15.0,
+      30.0
+    ],
+    "center_elevation_bounds_deg": [
+      10.0,
+      40.0
+    ],
+    "minimum_height_gap_m": 2.0,
+    "scope": "all_saved_frames"
   }
 }

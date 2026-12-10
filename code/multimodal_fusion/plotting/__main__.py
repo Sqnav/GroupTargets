@@ -20,6 +20,7 @@ def main(argv=None):
     for name in ('diagnostics-output','diagnostics-config','diagnostics-data-root','diagnostics-splits','observer-output'):
         parser.add_argument('--'+name)
     parser.add_argument('--plot-workers', type=int, default=4)
+    parser.add_argument('--plot-output',help='Separate output directory for D1 pictures')
     parser.add_argument('--plot-episodes',type=int)
     parser.add_argument('--plot-frames',type=int)
     parser.add_argument('--all-visualizations',action='store_true')
@@ -42,6 +43,7 @@ def main(argv=None):
         print('  --visualize-only     Render existing query files without running the query stage')
         print('  --no-visualizations  Run the numerical query stage only')
         print('  --plot-workers N     CPU plot workers (default: 4)')
+        print('  --plot-output DIR    Separate directory for member query pictures')
         print('  --plot-episodes N    Evenly spaced episode sample (default: 5)')
         print('  --plot-frames N      Evenly spaced frames per episode (default: 3)')
         print('  --all-visualizations Explicitly render all frames in the selected scope')
@@ -103,6 +105,7 @@ def main(argv=None):
     if options.diagnostics_only or options.shared_only or options.no_visualizations:return 0
     from .render import main as render_main
     plot_args=[*query_args,'--plot-workers',str(options.plot_workers)]
+    if options.plot_output is not None:plot_args+=['--plot-output',options.plot_output]
     for name in ('plot_episodes','plot_frames'):
         value=getattr(options,name)
         if value is not None:plot_args.extend(['--'+name.replace('_','-'),str(value)])

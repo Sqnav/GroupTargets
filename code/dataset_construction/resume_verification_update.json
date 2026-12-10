@@ -1,0 +1,115 @@
+{
+  "version": 2,
+  "updates": [
+    {
+      "version": 1,
+      "kind": "parallel_worker_and_completed_publication_reuse_v1",
+      "workspace": "/data7/ysq/GroupTargets/results/joint_processing/dataset_construction/replacement_fixed_speed5_30_60",
+      "relative_path": "scripts/build_dataset_parallel.py",
+      "before_sha256": "1793d091b5182bf91cb136c52047f4c3058cc87c75d1e61a1910786683817ba9",
+      "after_sha256": "1eebf3feeacf0c77dcf9118174e8647b126cdef2a39e7c81765877199064b697",
+      "edits": [
+        {
+          "before": "    def sync_station(self):",
+          "after": "    def _echo_config_signature(self,name,master):\n        from build_dataset import _file_stamp,_validation_stamp\n        from echo_config_compat import find_echo_output\n        data=_directory(ROOT,'data')/name\n        paths=[_directory(ROOT,'plans')/(name+'.json'),data/'metadata.json',data/'frames.jsonl']\n        output=find_echo_output(ROOT,self.job,name)\n        if output is not None:paths.append(output/'metadata.json')\n        return (name,config_identity(master,name),str(output) if output is not None else None,\n            tuple((str(path),_file_stamp(path)) for path in paths),_validation_stamp())\n\n    def episode_echo_config(self,name):\n        if (self.phase!='echo' or getattr(self.args,'production_root',None) is None\n                or getattr(self.args,'observer_reference','body')!='camera_optical_center'):\n            return super().episode_echo_config(name)\n        # read_episode_config already makes an atomic, independent snapshot.\n        # CPU provenance subprocesses must never hold the coordinator mutex.\n        master=read_episode_config(ROOT/'configs/echo_config.json',name)\n        signature=self._echo_config_signature(name,master)\n        if signature[2] is not None:\n            metadata=read(Path(signature[2])/'metadata.json',{})\n            if metadata.get('provenance',{}).get('model')!='group_plus_observer_camera_optical_center_pipeline_v1':\n                # Legacy verifiers may modify module-global RF state; retain\n                # their original serialization instead of running them in parallel.\n                return super().episode_echo_config(name)\n        cached=getattr(self,'_echo_config_snapshot',None)\n        if cached is not None and cached[0]==signature:\n            return copy.deepcopy(cached[1]),cached[2]\n        self.update(stage='prepare_echo',stage_started_unix=time.time())\n        local,output=select_episode_config(ROOT,self.job,name,master)\n        current=read_episode_config(ROOT/'configs/echo_config.json',name)\n        if signature!=self._echo_config_signature(name,current):\n            raise ValueError('IQ configuration/provenance changed during unlocked preparation: '+name)\n        self._echo_config_snapshot=(signature,copy.deepcopy(local),output)\n        return local,output\n\n    def publish_echo_station(self,name,path):\n        if self.phase!='echo' or getattr(self.args,'production_root',None) is None:\n            return super().publish_echo_station(name,path)\n        # Production consumes already frozen stations; it never adds a new\n        # station. Validate the per-episode snapshot without a shared writer.\n        station=read(path).get('stations',{}).get(name)\n        master=read_episode_config(ROOT/'configs/echo_config.json',name)\n        if station is None or master.get('stations',{}).get(name)!=station:\n            raise ValueError('Production IQ station differs from frozen master: '+name)\n\n    def sync_station(self):"
+        },
+        {
+          "before": "        with self.coordinator.mutex:\n            # Always rebuild from master or this episode's original IQ, so a\n            # legacy instrument cannot leak into the next new episode.\n            local,_=self.episode_echo_config(name)\n            save(self.echo_config,local)\n            if not getattr(self.args,'render_qualified_planning',False):self.publish_echo_station(name,self.echo_config)",
+          "after": "        if self.phase=='echo' and getattr(self.args,'production_root',None) is not None:\n            local,_=self.episode_echo_config(name)\n            if read(self.echo_config,{})!=local:save(self.echo_config,local)\n            self.publish_echo_station(name,self.echo_config)\n            return\n        with self.coordinator.mutex:\n            # Other modes retain their original serialized station writes.\n            local,_=self.episode_echo_config(name)\n            save(self.echo_config,local)\n            if not getattr(self.args,'render_qualified_planning',False):self.publish_echo_station(name,self.echo_config)"
+        },
+        {
+          "before": "            self.update(stage=stage,stage_started_unix=time.time(),command=list(command),child_pid=None)\n            self._stage_timer",
+          "after": "            self.update(stage='wait_validation' if not future.done() else stage,\n                stage_started_unix=time.time(),command=list(command),child_pid=None)\n            self._stage_timer"
+        },
+        {
+          "before": "            result=future.result()\n            self._stage_timer",
+          "after": "            result=future.result()\n            self.update(stage=stage,stage_started_unix=time.time())\n            self._stage_timer"
+        },
+        {
+          "before": "Resume may reuse stat-bound content checks; publication uses the full default.",
+          "after": "Resume and publication may reuse exact file-bound content checks."
+        },
+        {
+          "before": "        # Resume rechecks every input's identity and fully validates changed\n        # episodes. Publication below deliberately uses the full contract.\n",
+          "after": "        # A completed batch goes directly to publication. The publisher still\n        # verifies every episode against its producer proof or full fallback.\n        state = read(root/'reports/production_000001_1000/status.json', {})\n        if (args.overwrite and state.get('status') == 'complete' and state.get('core_complete') is True\n                and state.get('completed') == 1000\n                and all(state.get('phase_counts', {}).get(p, {}).get('passed') == 1000\n                        for p in ('plan', 'capture', 'echo'))):\n            publish_dataset.publish(root, workspace, production_contract(root, resume=True),\n                                    workers=args.validation_workers)\n            return 0\n        # Changed or incomplete episodes continue through their stage checks.\n"
+        },
+        {
+          "before": "publish_dataset.publish(root,workspace,production_contract(root))",
+          "after": "publish_dataset.publish(root,workspace,production_contract(root,resume=True),\n                                    workers=args.validation_workers)"
+        }
+      ],
+      "audit_id": "1eebf3feeacf0c77"
+    },
+    {
+      "version": 1,
+      "kind": "publication_reuse_verified_payloads_v1",
+      "workspace": "/data7/ysq/GroupTargets/results/joint_processing/dataset_construction/replacement_fixed_speed5_30_60",
+      "relative_path": "scripts/publish_dataset.py",
+      "before_sha256": "4b4d6afe1d5635a5bc0efb07fb8bf4bbb205998ab09291d0db1472d92c602d48",
+      "after_sha256": "2a90190373d94ebb2b51fa565954e104501e9101d74e51950eb424e1639ac912",
+      "edits": [
+        {
+          "before": "from contextlib import ExitStack\n",
+          "after": "from contextlib import ExitStack\nfrom concurrent.futures import ThreadPoolExecutor, as_completed\n"
+        },
+        {
+          "before": "import tempfile\n",
+          "after": "import tempfile\nimport time\n"
+        },
+        {
+          "before": "def episode_inventory(data, name, *, decode=True):",
+          "after": "def episode_inventory(data, name, *, decode=True, verified_files=None):"
+        },
+        {
+          "before": "    provenance = echo['provenance']\n",
+          "after": "    if verified_files is not None and any(verified_files.get(str(folder / key)) != value for key, value in files.items()):\n        raise ValueError('Verified metadata identity differs: ' + name)\n    provenance = echo['provenance']\n"
+        },
+        {
+          "before": "        rgb.append(dict(path=frame['rgb_path'], sha256=sha(path), size=stat.st_size,\n",
+          "after": "        checksum = sha(path) if verified_files is None else verified_files[str(path)]\n        if not isinstance(checksum, str) or len(checksum) != 64:\n            raise ValueError('Missing verified RGB checksum: ' + str(path))\n        rgb.append(dict(path=frame['rgb_path'], sha256=checksum, size=stat.st_size,\n"
+        },
+        {
+          "before": "        if decode:\n            with Image.open(path)",
+          "after": "        if decode and verified_files is None:\n            with Image.open(path)"
+        },
+        {
+          "before": "        if sha(iq_path) != iq_row['iq_sha256']:",
+          "after": "        checksum = sha(iq_path) if verified_files is None else verified_files[str(iq_path)]\n        if checksum != iq_row['iq_sha256']:"
+        },
+        {
+          "before": "        if decode:\n            iq = np.load",
+          "after": "        if decode and verified_files is None:\n            iq = np.load"
+        },
+        {
+          "before": "def prepare(root, workspace, contract):",
+          "after": "def file_stamp(path):\n    check_real_path(Path(path))\n    stat = Path(path).stat()\n    return [stat.st_dev, stat.st_ino, stat.st_mode, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns]\n\n\ndef inventory_stamp(data, name):\n    \"\"\"Cheap file identities, including ctime; never read image/IQ payloads.\"\"\"\n    folder = data / name\n    capture, echoes = rows(folder / 'frames.jsonl'), rows(folder / 'echoes/frames.jsonl')\n    rgb = [row['rgb_path'] for row in capture]\n    iq = [row['iq_path'] for row in echoes]\n    if (len(set(rgb)) != len(rgb) or len(set(iq)) != len(iq)\n            or sorted('rgb/' + p.name for p in (folder / 'rgb').iterdir()) != sorted(rgb)\n            or sorted('iq/' + p.name for p in (folder / 'echoes/iq').iterdir()) != sorted(iq)):\n        raise ValueError('RGB/IQ inventory differs: ' + name)\n    files = [data / 'plans' / (name + '.json')]\n    files += [folder / key for key in ('metadata.json', 'frames.jsonl', 'rgb',\n                                      'echoes/metadata.json', 'echoes/frames.jsonl', 'echoes/iq')]\n    files += [relative(folder, key) for key in rgb]\n    files += [relative(folder / 'echoes', key) for key in iq]\n    return [(str(path), file_stamp(path)) for path in files]\n\n\ndef publication_source_aliases(root):\n    \"\"\"Only the exact audited publisher-only change may reuse old QA proofs.\n\n    Generator/validator/config/data identities are never substituted. Historical\n    receipts remain untouched; this only accounts for the old cache including\n    the publisher's own source file among its validation dependencies.\n    \"\"\"\n    target = Path(__file__).resolve()\n    current, checksum = file_stamp(target), sha(target)\n    aliases = []\n    for path in (root / 'reports/resume_verification_upgrade').glob('*/transaction.json'):\n        record = read(path)\n        if record.get('status') != 'complete' or record.get('kind') != 'publication_reuse_verified_payloads_v1':\n            continue\n        entries = [item for item in record.get('changes', []) if item.get('path') == str(target)]\n        if len(entries) != 1:\n            continue\n        item = entries[0]\n        if (item.get('after_stat') != current or item.get('after_sha256') != checksum\n                or sha(Path(item['before'])) != item['before_sha256']\n                or sha(Path(item['after'])) != checksum):\n            continue\n        old, new = record['old_identity'], record['new_identity']\n        if {key for key in old.keys() | new.keys() if old.get(key) != new.get(key)} != {str(target)}:\n            continue\n        before_stat = item.get('before_stat')\n        if isinstance(before_stat, list) and len(before_stat) == 6:\n            aliases.append((str(target), before_stat))\n    return aliases\n\n\ndef receipt_matches(root, job, name, stamp, aliases):\n    from render_planning import digest, resume_check_matches\n    path = job / name / 'resume_checks/echo.json'\n    schema = 'production_echo_stat_resume_v1'\n    if resume_check_matches(path, schema, digest(stamp)):\n        return True\n    # stamp = ((ready_stamp, output_path, library_versions, IQ_stats), receipt_hash)\n    # ready_stamp = (validation_sources, capture_receipt_hash, input_stats)\n    for target, previous in aliases:\n        payload, receipt_hash = stamp\n        ready = payload[0]\n        environment = [(path, previous if path == target else stat) for path, stat in ready[0]]\n        old_ready = (environment, *ready[1:])\n        historical = ((old_ready, *payload[1:]), receipt_hash)\n        if resume_check_matches(path, schema, digest(historical)):\n            return True\n    return False\n\n\ndef checked_inventory(root, data, job, name, expected, aliases):\n    \"\"\"Reuse exact producer validation, falling back only for this episode.\"\"\"\n    from build_dataset import _echo_stamp\n    before = inventory_stamp(data, name)\n    trusted, proof = None, None\n    try:\n        candidate = _echo_stamp(root, job, name)\n        receipt = read(job / name / 'phase_state.json')['echo']\n        if (receipt.get('status') == 'passed' and receipt.get('frames') == expected['frames']\n                and receipt.get('outputs', {}).get('frames') == expected['frames']\n                and receipt_matches(root, job, name, candidate, aliases)):\n            trusted = receipt['outputs']['files']\n            proof = candidate\n    except (OSError, ValueError, KeyError, TypeError, RuntimeError):\n        pass  # Missing or stale proof is never permission to skip content checks.\n    item = episode_inventory(data, name, verified_files=trusted)\n    if item['frames'] != expected['frames']:\n        raise ValueError('Production frame count differs from frozen plan: ' + name)\n    plan_sha = expected['plan_receipt']['inputs']['plan']\n    if item['plan_sha256'] != plan_sha:\n        raise ValueError('Published plan differs from authenticated plan: ' + name)\n    qualification = expected.get('render_qualification')\n    if qualification:\n        inputs = qualification['inputs']\n        if (item['files']['metadata.json'] != inputs['metadata_sha256']\n                or item['files']['frames.jsonl'] != inputs['frames_sha256']):\n            raise ValueError('Published capture metadata differs from qualification: ' + name)\n        recorded = inputs['rgb']\n        if ({row['path']: row['sha256'] for row in item['rgb']}\n                != {path: value['sha256'] for path, value in recorded.items()}):\n            raise ValueError('Published RGB differs from rendered qualification: ' + name)\n    if before != inventory_stamp(data, name) or (proof is not None and proof != _echo_stamp(root, job, name)):\n        raise ValueError('Publication inputs changed during verification: ' + name)\n    return item, before, trusted is not None\n\n\nclass PublicationProgress:\n    def __init__(self, root, total, workers):\n        self.path = root / 'reports/publication_progress.json'\n        self.value = dict(stage='verify', status='running', pid=os.getpid(), total=total,\n                          completed=0, reused=0, full_checks=0, workers=workers,\n                          started_unix=time.time())\n        self.last = 0.\n        self.update(force=True)\n\n    def update(self, *, force=False, **values):\n        self.value.update(values)\n        now = time.monotonic()\n        if force or now - self.last >= 1.:\n            self.last = now\n            self.value['updated_unix'] = time.time()\n            write(self.path, self.value)\n\n\ndef prepare(root, workspace, contract, *, workers=4):"
+        },
+        {
+          "before": "    records, payloads = {}, []\n    for name in tqdm(names, desc='Verify replacement dataset', unit='episode'):\n        shutil.copyfile(root / 'plans' / (name + '.json'), data / 'plans' / (name + '.json'))\n        item = episode_inventory(data, name)\n",
+          "after": "    if not 1 <= workers <= 16:\n        raise ValueError('Publication workers must be between 1 and 16')\n    marker = read(root / 'production_workspace.json')\n    if (marker.get('implementation_identity') != contract['implementation_identity']\n            or status.get('implementation_identity') != contract['implementation_identity']):\n        raise ValueError('Publication software differs from the frozen production contract')\n    aliases = publication_source_aliases(root)\n    progress = PublicationProgress(root, len(names), workers)\n    job = root / 'reports/production_000001_1000'\n    records, payloads, stamps = {}, [], {}\n    reused = 0\n    def verify(name):\n        destination = data / 'plans' / (name + '.json')\n        plan = root / 'plans' / (name + '.json')\n        if not destination.is_file() or sha(destination) != sha(plan):\n            shutil.copyfile(plan, destination)\n        return checked_inventory(root, data, job, name, contract['episodes'][name], aliases)\n    try:\n        with ThreadPoolExecutor(max_workers=workers) as pool:\n            futures = {pool.submit(verify, name): name for name in names}\n            try:\n                with tqdm(total=len(names), desc='Publication checks', unit='episode') as bar:\n                    for future in as_completed(futures):\n                        name = futures[future]\n                        records[name], stamps[name], cached = future.result()\n                        reused += int(cached)\n                        bar.update(1)\n                        progress.update(completed=len(records), reused=reused,\n                                        full_checks=len(records)-reused)\n            except BaseException:\n                for future in futures:\n                    future.cancel()\n                raise\n        # No payload re-read: catch changes to an earlier episode while later\n        # episodes were checked, before committing a replacement of live data.\n        progress.update(force=True, stage='finalize', completed=len(names),\n                        reused=reused, full_checks=len(names)-reused)\n        records = {name: records[name] for name in names}\n    except BaseException as exc:\n        progress.update(force=True, status='failed', error=str(exc))\n        raise\n    for name in names:\n        item = records[name]\n"
+        },
+        {
+          "before": "    # Flush generated payloads before committing any replacement directory.\n",
+          "after": "    progress.update(force=True, stage='flush')\n    # Flush generated payloads before committing any replacement directory.\n"
+        },
+        {
+          "before": "    anchors = [dict(move=0, path=key, sha256=sha(data / key)) for key in ('protocol.json', 'dataset.json', 'splits.json')]",
+          "after": "    progress.update(force=True, stage='finalize')\n    for name in names:\n        if stamps[name] != inventory_stamp(data, name):\n            raise ValueError('Publication payload changed before commit: ' + name)\n    anchors = [dict(move=0, path=key, sha256=sha(data / key)) for key in ('protocol.json', 'dataset.json', 'splits.json')]"
+        },
+        {
+          "before": "    write(root / 'publication.json', journal)\n    return journal",
+          "after": "    write(root / 'publication.json', journal)\n    progress.update(force=True, stage='prepared', status='complete')\n    return journal"
+        },
+        {
+          "before": "def publish(root, workspace, contract=None):",
+          "after": "def publish(root, workspace, contract=None, *, workers=4):"
+        },
+        {
+          "before": "            prepare(root, workspace, contract)\n",
+          "after": "            try:\n                prepare(root, workspace, contract, workers=workers)\n            except BaseException as exc:\n                progress_path = root / 'reports/publication_progress.json'\n                if progress_path.exists():\n                    progress = read(progress_path)\n                    progress.update(status='failed', error=str(exc), updated_unix=time.time())\n                    write(progress_path, progress)\n                raise\n"
+        }
+      ],
+      "audit_id": "2a90190373d94ebb"
+    }
+  ]
+}

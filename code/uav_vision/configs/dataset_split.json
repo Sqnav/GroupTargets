@@ -1,7 +1,6 @@
 {
   "schema": "sequential_episode_800_200_v1",
-  "capture_protocol_sha256": "25148bcb740bb68882d9b13f10d2bd0100c4e2d76e3b9268a4ed6164109ab415",
-  "policy": "episode ID ascending; first 800 train, last 200 validation; no separate val/test subsets",
+  "capture_protocol_sha256": "702365bd6b523d1066a13a8db86198ddd84916f4e420c977cc0b4262d30d4ffc",
   "splits": {
     "train": [
       "episode_000001",
@@ -1007,15 +1006,5 @@
       "episode_000999",
       "episode_001000"
     ]
-  },
-  "counts": {
-    "train": {
-      "episodes": 800,
-      "frames": 13397
-    },
-    "validation": {
-      "episodes": 200,
-      "frames": 3223
-    }
   }
 }

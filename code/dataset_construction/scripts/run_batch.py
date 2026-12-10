@@ -10,11 +10,12 @@ import sys
 import time
 from pathlib import Path
 from tqdm import tqdm
-from plan_validation import validate_plan
+from plan_validation import validate_plan, validated_plan_receipt, sealed_plan_receipt
 from runtime_paths import ROOT as RUNTIME_ROOT,SOURCE_ROOT,log_dir,settings_path,require_batch_path
 from runtime_layout import directory
 from plan_preview_paths import PREVIEW_NAME, is_preview_only_output, png_digest
 from capture_output_paths import archive_capture_output
+from owned_scene import SceneOwnershipError
 
 
 def read_metadata(out):
@@ -169,14 +170,15 @@ def frame_summary(plan_path, out):
 def preflight(a, plan_dir, data_dir, settings=None):
     """Check the entire selection before launching a scene or writing outputs."""
     selected = []
+    a._validated_plans = {}
     for number in range(a.start, a.start + a.count):
         name = f"episode_{number:06d}"
         plan_path = plan_dir / (name + ".json")
         if not plan_path.is_file():
             raise FileNotFoundError(f"Missing trajectory {plan_path}; finish planning with build_dataset.sh first")
-        plan = json.loads(plan_path.read_text())
         try:
-            validate_plan(plan)
+            plan, receipt = validated_plan_receipt(plan_path)
+            a._validated_plans[name] = receipt
         except (ValueError, KeyError, TypeError, IndexError) as exc:
             raise ValueError(f"Invalid trajectory {plan_path}: {exc}") from exc
         if settings is not None:
@@ -204,11 +206,11 @@ def preflight(a, plan_dir, data_dir, settings=None):
     return selected
 
 
-def stream_collection(command, log_path):
+def stream_collection(command, log_path, pass_fds=()):
     """Tee child output, including carriage-return progress bars, to the terminal."""
     with log_path.open("xb") as log:
         with subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                              bufsize=0, start_new_session=True) as process:
+                              bufsize=0, start_new_session=True, pass_fds=pass_fds) as process:
             try:
                 while True:
                     chunk = process.stdout.read(4096)
@@ -291,7 +293,12 @@ def collect_batch(a, root, plan_dir, data_dir):
             log_path = log_dir(root) / f"{name}_{run_id}.log"
             tqdm.write(f"Starting {name}; log={log_path}")
             native_checkpoint = scene_log_checkpoint(root, a.port) if getattr(a, "reuse_scene", False) else None
-            returncode = stream_collection(command, log_path)
+            receipt=getattr(a,'_validated_plans',{}).get(name)
+            if receipt is None:raise RuntimeError('Capture requires this runner preflight receipt')
+            fd=sealed_plan_receipt(receipt)
+            try:
+                returncode = stream_collection(command+['--validated-plan-fd',str(fd)],log_path,pass_fds=(fd,))
+            finally:os.close(fd)
             metadata, metadata_error = read_metadata(out)
             complete = (returncode == 0 and metadata.get("status") == "complete"
                         and (out / "frames.jsonl").is_file())
@@ -436,7 +443,7 @@ def main():
     p.add_argument("--launch-scene", action="store_true",
                    help="Start the project scene and stop only this launch on exit")
     p.add_argument("--reuse-scene", action="store_true",
-                   help="Reuse this worker's owned scene and retain it after successful collection")
+                   help="Reuse the healthy owned scene after successful collection or verified clean quality rejection")
     p.add_argument("--image-rpc-mode", choices=("serial", "paired"), default="paired",
                    help="Formal-frame image requests; camera warmup remains serial")
     p.add_argument("--validate", action="store_true",
@@ -488,7 +495,9 @@ def main():
     previous_record = file_bytes(log_dir(root) / "owned_sim.json")
     launch_started = None
     reusable_scene = None
+    retained_rejection = False
     exit_code = 0
+    capture_started = False
     try:
         if a.launch_scene and pending:
             if a.reuse_scene:
@@ -502,7 +511,11 @@ def main():
                     command.append("--no-progress")
                 launched = subprocess.run(command)
                 exit_code = launched.returncode if launched.returncode >= 0 else 128 - launched.returncode
+                if exit_code not in (0, 130):
+                    print(f"Capture infrastructure error: City10 launch failed ({exit_code})", file=sys.stderr, flush=True)
+                    exit_code = 78
         if not exit_code:
+            capture_started = True
             exit_code = collect_batch(a, root, plan_dir, data_dir)
         if not exit_code and a.validate:
             command = [sys.executable, '-B', str(SOURCE_ROOT / "scripts/validate_dataset.py"),
@@ -516,14 +529,20 @@ def main():
             exit_code = result.returncode if result.returncode >= 0 else 128 - result.returncode
         if reusable_scene is not None and not exit_code:
             reusable_scene.mark_clean()
+        elif reusable_scene is not None and capture_started and exit_code == 1 and len(names) == 1:
+            # Quality rejection remains a failed candidate. Reuse only after
+            # its actors are gone and the owned, paused RPC scene is healthy.
+            retained_rejection = reusable_scene.retain_rejected_capture(data_dir / names[0] / 'metadata.json')
     except KeyboardInterrupt:
         print("Interrupted; retaining saved frames.", flush=True)
         exit_code = 130
     except Exception as exc:
         print(f"Batch error: {exc}", file=sys.stderr, flush=True)
-        exit_code = 1
+        # A shared scene/ownership failure cannot improve by trying the next
+        # trajectory. Let the coordinator stop all workers immediately.
+        exit_code = 78 if not capture_started or isinstance(exc, SceneOwnershipError) else 1
     finally:
-        if reusable_scene is not None and exit_code:
+        if reusable_scene is not None and exit_code and not retained_rejection:
             try:
                 reusable_scene.stop()
             except (Exception, KeyboardInterrupt) as exc:

@@ -16,6 +16,7 @@ import numpy as np
 VERSION='clear_approach_v4'
 LEGACY_VERSION='clear_approach_v3'
 EXPERT_VERSION='expert_follow_v1'
+FIXED_TRACK_MODE='synchronized_fixed_speed_track_v1'
 SIGN=np.array([1.,-1.,-1.])
 
 
@@ -28,11 +29,11 @@ def sample_clear_spec(rng,*,seed,dataset_config):
     from group_planner import formation
     if seed is None:seed=int.from_bytes(hashlib.sha256(json.dumps(rng.bit_generator.state,sort_keys=True).encode()).digest()[:8],'little')
     choices=formation_member_choices(dataset_config)
-    kind=str(rng.choice(STRUCTURES));count=int(rng.choice(choices[kind]))
+    kind=str(rng.choice(tuple(choices)));count=int(rng.choice(choices[kind]))
     bounds=dataset_config['formation_spacing_distribution_m'];low,high=float(bounds['low']),float(bounds['high'])
     if not 0<low<high:raise ValueError('Positive continuous formation spacing interval required')
     clarity=dataset_config['clear_approach']
-    spec=dict(member_count=count,formation_type=kind,group_size_policy='sampled_per_formation_v2',
+    spec=dict(member_count=count,formation_type=kind,group_size_policy=dataset_config.get('group_size_policy','sampled_per_formation_v2'),
         formation_member_count_choices=choices,motion_mode=str(rng.choice(('straight','turn','mixed'))),
         observer_initial_azimuth_rad=float(rng.uniform(-np.pi,np.pi)),observer_initial_azimuth_coordinate_system='planner XYZ',
         formation_spacing_m=float(rng.uniform(low,high)),formation_spacing_bounds_m=[low,high],
@@ -94,9 +95,12 @@ def _sample_visible_spec(rng,*,seed,dataset_config):
         if actual!=expected or (isinstance(expected,bool) and actual is not expected):
             raise ValueError('New v4 capture requires the frozen RGB/segmentation and corrected-center contract: '+key)
     choices=formation_member_choices(dataset_config);assignment=copy.deepcopy(dataset_config.get('sampling_assignment'))
-    kind=str(rng.choice(STRUCTURES));count=int(rng.choice(choices[kind]));asset=None
+    kind=str(rng.choice(tuple(choices)));count=int(rng.choice(choices[kind]));asset=None
     if assignment is not None:
-        if assignment.get('version')!='balanced_scene_cells_v1':raise ValueError('Unknown scene-cell assignment')
+        from planning_resampling import coverage_policy
+        coverage=coverage_policy(dataset_config)
+        if coverage is None or assignment.get('version')!=coverage['version']:
+            raise ValueError('Scene-cell assignment differs from the configured coverage policy')
         kind=assignment['formation_type'];count=assignment['member_count'];asset=assignment['asset_id']
         if kind not in choices or count not in choices[kind]:raise ValueError('Assigned formation/count is invalid')
     clarity=dataset_config['clear_approach'];bounds=dataset_config['formation_spacing_distribution_m']
@@ -129,11 +133,11 @@ def _sample_visible_spec(rng,*,seed,dataset_config):
         raise ValueError('A positive integer view_azimuth_candidates is required')
     family=(assignment['scene_family_id'] if assignment is not None else
             'scene_'+hashlib.sha256(('visible_geometry_seed:'+str(seed)).encode()).hexdigest()[:24])
-    spec=dict(member_count=count,formation_type=kind,group_size_policy='sampled_per_formation_v2',
+    spec=dict(member_count=count,formation_type=kind,group_size_policy=dataset_config.get('group_size_policy','sampled_per_formation_v2'),
         formation_member_count_choices=choices,motion_mode=str(rng.choice(('straight','turn','mixed'))),
         observer_initial_azimuth_rad=float(rng.uniform(-np.pi,np.pi)),observer_initial_azimuth_coordinate_system='planner XYZ',
         formation_spacing_m=float(rng.uniform(bounds['low'],bounds['high'])),formation_spacing_bounds_m=[bounds['low'],bounds['high']],
-        formation_spacing_policy=SAMPLED_POLICY,formation_geometry_version=SAMPLED_GEOMETRY_VERSION,
+        formation_spacing_policy=SAMPLED_POLICY,formation_geometry_version=dataset_config['formation_geometry_version'],
         formation_axis_scales=rng.uniform(axis_low,axis_high,3).tolist(),
         formation_axis_scale_bounds=[float(axis_low),float(axis_high)],relative_motion_heading_rad=float(rng.uniform(-np.pi/3,np.pi/3)),
         observer_initial_height_agl_m=float(rng.uniform(*clarity['initial_height_agl_bounds_m'])),
@@ -141,6 +145,12 @@ def _sample_visible_spec(rng,*,seed,dataset_config):
         training_sampling_policy='uniform_episode_v1',dataset_split_policy='scene_family_70_15_15_v1',
         sampling_mode='balanced_scene_cell' if assignment is not None else 'unassigned_standalone',
         sampling_assignment=assignment,station_sampling_policy=copy.deepcopy(dataset_config['station_sampling_policy']))
+    from observer_view import view_policy
+    upward=view_policy(dataset_config)
+    if upward is not None:
+        if not expert:raise ValueError('New fixed-pitch look-up views require expert-follow planning')
+        spec['observer_view_policy']=upward
+        spec['observer_fixed_pitch_deg']=float(rng.uniform(*upward['pitch_bounds_deg']))
     spec.update(plan_asset_spec(seed,count,asset_id=asset))
     spec.update(copy.deepcopy(capture_contract))
     if spec['formation_spacing_m']<=2*spec['target_bounding_radius_m']+.25:
@@ -163,7 +173,8 @@ def _sample_visible_spec(rng,*,seed,dataset_config):
     azimuth_offset=float(rng.uniform(0,2*np.pi));candidates=[]
     for j in range(int(clarity['view_azimuth_candidates'])):
         angle=float((azimuth_offset+2*np.pi*j/clarity['view_azimuth_candidates'])%(2*np.pi))
-        for low,high in (((0.,0.),) if expert else ((-15.,-5.),(-5.,5.),(5.,15.))):
+        elevation_bounds=((-spec['observer_fixed_pitch_deg'],-spec['observer_fixed_pitch_deg']),) if upward else (((0.,0.),) if expert else ((-15.,-5.),(-5.,5.),(5.,15.)))
+        for low,high in elevation_bounds:
             candidates.append(dict(formation_azimuth_offset_rad=angle,observer_elevation_deg=float(rng.uniform(low,high))))
     rng.shuffle(candidates);spec['view_candidates']=candidates
     movement=dict(version=VERSION,navigation_step_m=float(dataset_config['navigation_step_m']),
@@ -189,6 +200,10 @@ def _sample_visible_spec(rng,*,seed,dataset_config):
         spec['expert_initial_yaw_error_deg']=float(rng.uniform(*expert_settings['initial_yaw_error_bounds_deg']))
         spec['expert_initial_error_coordinate_system']='planner XYZ z-up height offset and planner horizontal yaw error'
         spec['required_qualified_track_frames']=int(rng.integers(expert_settings['track_frames_bounds'][0],expert_settings['track_frames_bounds'][1]+1))
+        if expert_settings.get('trajectory_mode')==FIXED_TRACK_MODE:
+            movement.update(observer_step_policy='fixed_speed_norm',training_phases=['track'],
+                following_distance_policy='constant_range_track_only')
+            spec['initial_far_fraction']=float(np.mean(expert_settings['follow_band_fraction']))
     spec['motion_policy']=movement
     spec.update(tracking_path_length_m=0.,tracking_transition_count=0,
         **{k:movement[k] for k in ('navigation_step_m','tracking_step_m','target_step_m','frame_interval_s')})
@@ -196,6 +211,8 @@ def _sample_visible_spec(rng,*,seed,dataset_config):
     spec['view_search_diagnostics']=search;spec['clear_range_window_feasible']=view is not None
     if view is not None:
         spec.update(view)
+        if upward:
+            spec['expert_initial_height_offset_m']=view['initial_height_difference_m']
         movement.update(camera_termination_distance_m=view['camera_termination_distance_m'],
             maximum_clear_camera_distance_m=view['maximum_clear_camera_distance_m'],
             initial_distance_bounds_m=[view['camera_termination_distance_m']+.46,view['maximum_clear_camera_distance_m']+.46])
@@ -214,13 +231,14 @@ def default_expert_follow_policy():
 def expert_follow_command(center,observer,group_velocity,previous_velocity,yaw,goal,settings):
     """A causal pose expert: current state + previous velocity, no future poses.
 
-    The public task goal is frozen in metadata. Zero roll/pitch and the fixed
-    camera mount make every executed pose expressible by the 4D WAM action.
+    The public task goal is frozen in metadata. Roll is zero and pitch remains
+    constant within an episode, preserving the recorded 4D action interface.
     """
     center=np.asarray(center,float);observer=np.asarray(observer,float)
     group_velocity=np.asarray(group_velocity,float)
     axis=np.asarray(goal['relative_axis_planner'],float)
-    forward=np.array([np.cos(yaw),np.sin(yaw),0.])
+    pitch=float(goal.get('observer_fixed_pitch_rad',0.))
+    forward=np.array([np.cos(yaw)*np.cos(pitch),np.sin(yaw)*np.cos(pitch),np.sin(pitch)])
     camera=observer+settings['camera_forward_offset_m']*forward
     distance=float(np.linalg.norm(center-camera))
     target=center+axis*(goal['reference_camera_distance_m']+settings['camera_forward_offset_m'])
@@ -247,20 +265,28 @@ def expert_follow_command(center,observer,group_velocity,previous_velocity,yaw,g
 
 def _construct_expert_relative(spec,view,centers,route):
     from group_planner import formation
-    from group_visibility import camera_position_from_body,yaw_pitch_quaternion,evaluate_group_visibility
+    from group_visibility import camera_position_from_body,yaw_pitch_quaternion,evaluate_group_visibility,quaternion_matrix
+    from observer_view import fixed_pitch,relative_axis,validate_view
     from plan_validation import expert_follow_policy
     settings=expert_follow_policy(spec['expert_follow_policy'])
+    fixed=settings.get('trajectory_mode')==FIXED_TRACK_MODE
     offsets,plane=formation(spec,view['formation_azimuth_rad'])
-    unit=np.array([np.cos(spec['observer_initial_azimuth_rad']),np.sin(spec['observer_initial_azimuth_rad']),0.])
+    unit=relative_axis(spec);pitch=fixed_pitch(spec)
     height=float(spec.get('expert_initial_height_offset_m',0.))
     yaw_error=np.deg2rad(float(spec.get('expert_initial_yaw_error_deg',0.)))
     start=float(view['initial_camera_distance_m']);mount=settings['camera_forward_offset_m']
-    squared=start*start-height*height-(mount*np.sin(yaw_error))**2
-    if squared<=0:return None,'expert_initial_offset_exceeds_camera_distance'
-    horizontal=mount*np.cos(yaw_error)+np.sqrt(squared)
-    observer=[horizontal*unit+np.array([0.,0.,height])]
+    if spec.get('observer_view_policy'):
+        # The new look-up contract starts on the frozen oblique viewing axis.
+        # No independent height/yaw perturbation may undo this physical pose.
+        if yaw_error!=0:raise ValueError('Look-up initial yaw perturbation must be zero')
+        observer=[(start+mount)*unit]
+    else:
+        squared=start*start-height*height-(mount*np.sin(yaw_error))**2
+        if squared<=0:return None,'expert_initial_offset_exceeds_camera_distance'
+        horizontal=mount*np.cos(yaw_error)+np.sqrt(squared)
+        observer=[horizontal*unit+np.array([0.,0.,height])]
     yaws=[float(np.arctan2(-unit[1],-unit[0])+yaw_error)]
-    previous_velocity=None;valid=[];quality=[];entered=False;entry_count=0;stable_count=0
+    previous_velocity=None;valid=[];quality=[];entered=fixed;entry_count=0;stable_count=0
     target_q=yaw_pitch_quaternion(view['target_yaw_rad'])
     orientations=np.tile(target_q,(spec['member_count'],1))
     near=float(view['camera_termination_distance_m']);far=float(view['maximum_clear_camera_distance_m']);span=far-near
@@ -271,13 +297,17 @@ def _construct_expert_relative(spec,view,centers,route):
         reference_camera_distance_m=float((low+high)/2),relative_axis_planner=unit.tolist(),
         center_tolerance_fraction=settings['center_tolerance_fraction'],condition_required=True,
         action_space=settings['action_space'])
+    if fixed:goal['task']='synchronized_fixed_speed_follow_from_first_frame'
+    if spec.get('observer_view_policy'):goal['observer_fixed_pitch_rad']=pitch
     # Current initial physical velocity is declared by the route specification;
     # every subsequent estimate uses only the already observed backward chord.
     angle=route['initial_motion_heading_planner_rad']
     initial_group_velocity=spec['motion_policy']['target_step_m']*np.array([np.cos(angle),np.sin(angle),0.])
     for index,center in enumerate(centers):
-        position=observer[-1];yaw=yaws[-1];q=yaw_pitch_quaternion(-yaw)
+        position=observer[-1];yaw=yaws[-1];q=yaw_pitch_quaternion(-yaw,pitch)
         camera=camera_position_from_body(position*SIGN,q)
+        try:look_up=validate_view(spec,camera,q,(center+offsets)*SIGN)
+        except ValueError:return None,'expert_follow_look_up_contract'
         distance=float(np.linalg.norm(center*SIGN-camera))
         if not near-1e-8<=distance<=far+1e-8:return None,'expert_follow_outside_visible_distance_interval'
         check=evaluate_group_visibility(camera,q,(center+offsets)*SIGN,orientations,spec['target_reference'],
@@ -285,7 +315,7 @@ def _construct_expert_relative(spec,view,centers,route):
         if not check['accepted']:return None,'expert_follow_'+check['failure']
         group_velocity=initial_group_velocity if index==0 else center-centers[index-1]
         relative_speed=float(np.linalg.norm((previous_velocity if previous_velocity is not None else group_velocity)-group_velocity))
-        local=(center*SIGN-camera)@np.array([[np.cos(-yaw),-np.sin(-yaw),0.],[np.sin(-yaw),np.cos(-yaw),0.],[0.,0.,1.]])
+        local=(center*SIGN-camera)@quaternion_matrix(q)
         focal=spec['image_width']/(2*np.tan(np.deg2rad(spec['hfov_deg'])/2))
         center_error=max(abs(focal*local[1]/local[0])/spec['image_width'],abs(focal*local[2]/local[0])/spec['image_height'])
         qualified=(low<=distance<=high and relative_speed<=settings['relative_speed_tolerance_m_s'] and center_error<=settings['center_tolerance_fraction'])
@@ -295,15 +325,23 @@ def _construct_expert_relative(spec,view,centers,route):
         recovering=entered and (not outer_low<=distance<=outer_high or center_error>settings['center_tolerance_fraction'])
         state='recover' if recovering else 'follow' if entered else 'approach'
         stable_count=stable_count+1 if entered and qualified else 0
-        check.update(camera_distance_m=distance,yaw_rad=-yaw,pitch_rad=0.,orientation_wxyz=q.tolist(),camera_position_ned=camera.tolist(),
+        check.update(camera_distance_m=distance,yaw_rad=-yaw,pitch_rad=pitch,orientation_wxyz=q.tolist(),camera_position_ned=camera.tolist(),
             phase='track' if entered else 'approach',expert_control_state=state,expert_qualified=bool(qualified),
             expert_diagnostics=dict(camera_distance_m=distance,relative_speed_m_s=relative_speed,center_error_fraction=float(center_error),
                 consecutive_qualified_track_frames=stable_count),expert_goal=goal)
+        if look_up is not None:check['observer_view']=look_up
         valid.append(center);quality.append(check)
         if (stable_count>=spec['required_qualified_track_frames'] and len(valid)>=settings['minimum_total_frames']):
             return (np.asarray(valid),np.asarray(observer),offsets,plane,route,quality,'expert_follow_complete'),None
         if index+1==len(centers):break
-        velocity,following_yaw=expert_follow_command(center,position,group_velocity,previous_velocity,yaw,goal,settings)
+        if fixed:
+            # Both actors sample the same prescribed center trajectory. A fixed
+            # offset preserves exact speed norms even through curved segments;
+            # this is scripted synchronized motion, not a causal chase policy.
+            velocity=centers[index+1]-center
+            following_yaw=yaw
+        else:
+            velocity,following_yaw=expert_follow_command(center,position,group_velocity,previous_velocity,yaw,goal,settings)
         previous_velocity=velocity;observer.append(position+velocity);yaws.append(following_yaw)
     return None,'expert_follow_budget_exhausted_before_success'
 
@@ -363,7 +401,7 @@ def _view_interval(spec,view,config):
         far=low
     start=near+spec['initial_far_fraction']*(far-near)
     body_distance=start+.46;height_difference=(start+.46)*np.sin(elevation)
-    if spec['motion_policy']['version']==EXPERT_VERSION:
+    if spec['motion_policy']['version']==EXPERT_VERSION and not spec.get('observer_view_policy'):
         height_difference=float(spec.get('expert_initial_height_offset_m',0.))
         error=np.deg2rad(float(spec.get('expert_initial_yaw_error_deg',0.)))
         square=start*start-height_difference*height_difference-(.46*np.sin(error))**2
@@ -662,7 +700,8 @@ def generate_clear_approach(field,seed,*,attempts,width,height,hfov_deg,turn_rad
             map_boundary=boundary,map_boundary_quality=bounds,udf_path=str(field.path),udf_resolution_m=field.resolution,
             image_width=width,image_height=height,hfov_deg=hfov_deg,vfov_deg=policy.vfov_deg,camera_offset_body_m=[.46,0.,0.],minimum_image_margin_px=8.,
             route_parameters=route,length_derivation=dict(kind='first_near_or_clear_view_boundary',formula='number of accepted constant-speed approach poses'),
-            uniform_sampling=dict(group_size=dict(distribution='uniform_within_formation',choices=spec['formation_member_count_choices']),
+            uniform_sampling=dict(group_size=dict(distribution=('fixed_per_formation' if spec['group_size_policy']=='fixed_per_formation_v2'
+                else 'uniform_within_formation'),choices=spec['formation_member_count_choices']),
                 formation_type=dict(distribution='uniform',values=list(spec['formation_member_count_choices'])),
                 formation_spacing_m=dict(distribution='continuous_uniform',low=spec['formation_spacing_bounds_m'][0],high=spec['formation_spacing_bounds_m'][1]),
                 rejection_policy='Full scenario frozen during geometry attempts; failed viewing windows are explicitly rejected'),
@@ -700,7 +739,8 @@ def generate_clear_approach(field,seed,*,attempts,width,height,hfov_deg,turn_rad
                 minimum_projected_bbox_long_side_px=min(q['minimum_projected_bbox_long_side_px'] for q in projected),
                 minimum_projected_hull_area_px=min(q['minimum_projected_hull_area_px'] for q in projected))
             if spec.get('sampling_assignment') is not None:
-                meta['uniform_sampling'].update(group_size=dict(distribution='assigned_balanced_scene_cell'),
+                meta['uniform_sampling'].update(group_size=(dict(distribution='fixed_per_formation',choices=spec['formation_member_count_choices'])
+                    if spec['group_size_policy']=='fixed_per_formation_v2' else dict(distribution='assigned_balanced_scene_cell')),
                     formation_type=dict(distribution='assigned_balanced_scene_cell'))
         if expert:
             track_start=next(i for i,f in enumerate(frames) if f['phase']=='track')
@@ -725,6 +765,23 @@ def generate_clear_approach(field,seed,*,attempts,width,height,hfov_deg,turn_rad
             meta['quality']['maximum_observer_step_error_m']=None
             meta['quality']['maximum_observer_speed_m_s']=float(observer_steps.max())
             meta['quality']['maximum_observer_acceleration_m_s2']=float(np.linalg.norm(np.diff(np.diff(observer,axis=0),axis=0),axis=1).max())
+            if spec['expert_follow_policy'].get('trajectory_mode')==FIXED_TRACK_MODE:
+                meta.update(training_phases=['track'],expert_kind='scripted_synchronized_fixed_speed_track',
+                    allow_hold=False,allow_stationary_actions=False,
+                    observation_sampling_policy='fixed_speed_track_only_single_frame_v1',
+                    length_derivation=dict(kind='sampled_full_tracking_duration',minimum_frames=movement['minimum_frames'],maximum_frames=movement['maximum_frames']),
+                    following_camera_distance_policy=dict(kind='constant_range_track_only',constant_within_episode=True),
+                    controller_information='shared prescribed group-center route and fixed observer offset; no causal chase controller')
+                meta['termination']['constant_speed_until_last_saved_pose']=True
+                meta['quality']['maximum_observer_step_error_m']=float(np.abs(observer_steps-movement['tracking_step_m']).max())
+        if spec.get('observer_view_policy'):
+            meta['observer_view_policy']=copy.deepcopy(spec['observer_view_policy'])
+            meta['observer_fixed_pitch_deg']=spec['observer_fixed_pitch_deg']
+            meta['observer_attitude_policy']='zero roll, episode-constant positive pitch, controlled yaw'
+            if spec.get('expert_follow_policy',{}).get('trajectory_mode')==FIXED_TRACK_MODE:
+                meta['observer_attitude_policy']='zero roll, episode-constant positive pitch and yaw'
+            meta['quality']['minimum_camera_to_member_height_gap_m']=min(q['observer_view']['minimum_member_height_gap_m'] for q in projected)
+            meta['quality']['center_elevation_deg_bounds']=[min(q['observer_view']['center_elevation_deg'] for q in projected),max(q['observer_view']['center_elevation_deg'] for q in projected)]
         if 'render_quality_policy' in spec:
             meta['render_quality_policy']=copy.deepcopy(spec['render_quality_policy'])
         geometric_candidates+=1;plan=dict(metadata=meta,frames=frames)

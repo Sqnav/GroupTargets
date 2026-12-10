@@ -1,0 +1,169 @@
+{
+  "schema": "verified_full_mesh_catalog_v1",
+  "source_manifest": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/mesh_buffer_manifest.json",
+  "source_manifest_sha256": "8e887c6e7c40c5b6a27d0556563c93adc66f22dec64b553e191996b099f9fd58",
+  "historical_selection_manifest_sha256": "ceeda4d9a6229ba27a8eba09dfb032aeb66d31bc1e1b480a9c3ab08da186d723",
+  "interpretation": "Original complete vertex buffers verified against reference assets and frozen captured geometry; this catalog does not recreate the deleted selection manifest.",
+  "assets": [
+    {
+      "asset": "UAV1",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV1_vertex_map.npz",
+      "source_vertex_map_sha256": "92e97a19db0971f72bf0e2ba551149d345c75fbe3fa0775bde68ff135d8db4a6",
+      "vertex_count": 95047,
+      "source_uasset_sha256": "e4f153c7dd8a3846de1877ea5451f21311816b174a4d9ef32b471e0fa5a68713",
+      "source_uexp_sha256": "215e0a70d74e4dcc36a180d03ae44245472cf988c5edef2a9da0bb2f4d55aa67"
+    },
+    {
+      "asset": "UAV2",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV2_vertex_map.npz",
+      "source_vertex_map_sha256": "4918d87472b052c7ccde9f9292455a10d39e467b86179276b2fcf17399b1023c",
+      "vertex_count": 106964,
+      "source_uasset_sha256": "ddafb123dc3e857eacd3c9234e3d69db30aa7638aba476f3d9c215b3af41cc30",
+      "source_uexp_sha256": "ef7d9e6f2ecfd6623414acf0d60b1c59b6412de5d0c63d3ac7976081356f463d"
+    },
+    {
+      "asset": "UAV3",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV3_vertex_map.npz",
+      "source_vertex_map_sha256": "a306cdcce9673a9a45b3c0e054a84b182a17a6c9238e61cd4c92c588c5ab0aa6",
+      "vertex_count": 173758,
+      "source_uasset_sha256": "7a45f3c9a5f392bdee600bdc2dab21bf8fb628eeb9a14c0d3b3a177e818124af",
+      "source_uexp_sha256": "ae797d223d84a462769b1b581d0f6dcfcb48c3765e68431560b55f08d1fe71c5"
+    },
+    {
+      "asset": "UAV4",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV4_vertex_map.npz",
+      "source_vertex_map_sha256": "8218924267088be7b587336cb7a94c435d24191459cc7cf282757e0177fc4569",
+      "vertex_count": 61851,
+      "source_uasset_sha256": "f4ed942c6ec29e4499c6bc153639bd7cdaea8212bbe2bbeab26b1622bb338b1e",
+      "source_uexp_sha256": "83040e12e460408ebf2377fee5a1e792d02e8f1f50dd89ac0d64b10e5d0b89c7"
+    },
+    {
+      "asset": "UAV5",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV5_vertex_map.npz",
+      "source_vertex_map_sha256": "535f39e81815c6eeb03e1061b5218ca717fd6d815f3aeb50ba950b0d69dbae92",
+      "vertex_count": 41584,
+      "source_uasset_sha256": "9c527b7b51feda5f00193fb5b999bd2776c4259190d56f767badb32067e0295a",
+      "source_uexp_sha256": "cc468faee070989384a3e83578cd7c37c38a5e390ad80f40e39d4e2c415fbddc"
+    },
+    {
+      "asset": "UAV6",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV6_vertex_map.npz",
+      "source_vertex_map_sha256": "391ff7d7ab308288503e1d6920cdab4f8317461dcdcea7be83dfe7bfb6dc63da",
+      "vertex_count": 157816,
+      "source_uasset_sha256": "f5cf91f18a27f7c30d8089b054a62f28e6825ae768e18e7a7679164b83db2d65",
+      "source_uexp_sha256": "a9ed1a25ea9a030e4bd8937fa46bf468e7b7b61a3fb9aa4939f00261c642ac89"
+    },
+    {
+      "asset": "UAV7",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV7_vertex_map.npz",
+      "source_vertex_map_sha256": "564efe03ef987905cafb5ff0419ee6f2c7548f5e0a942014a0eaebc93582b40a",
+      "vertex_count": 55770,
+      "source_uasset_sha256": "cd8e8f679c9709fec171b8e897c4cc7c714f79f0906ba2e1685c73d31b73919b",
+      "source_uexp_sha256": "d102fbbd5ce8d08ef4aba7736584cdbbaf40498b49fe1b56e27b0d2af3b9bf57"
+    },
+    {
+      "asset": "UAV8",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV8_vertex_map.npz",
+      "source_vertex_map_sha256": "7ecaa2bd7a6969b15083d5b38034385084426e607151911e3d9461798606264f",
+      "vertex_count": 149970,
+      "source_uasset_sha256": "10e18604b29c27d2967f6f80b5bdc3572a35e422b7d7bb2e0436441067670919",
+      "source_uexp_sha256": "cda3de8dee6257ed6fff0b7283b1e33c7b6f81cdcb7135f75490f39fd1ca57cc"
+    },
+    {
+      "asset": "UAV9",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV9_vertex_map.npz",
+      "source_vertex_map_sha256": "558bd66e54e51d0d46daaabefef48348fa7437abae3ae594a3e7f01d3ca3e226",
+      "vertex_count": 103532,
+      "source_uasset_sha256": "62b65b066a5200d86bac265ed51363a92e8cff13c607315547d3ed5a8a909af4",
+      "source_uexp_sha256": "ba4f86d66d7de1d398183ac214b52ce1c39bd987728412e7bb4a9c4f077600e6"
+    },
+    {
+      "asset": "UAV10",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV10_vertex_map.npz",
+      "source_vertex_map_sha256": "f93a311375b245dbd5ef519a999f00254f6a2f7ac52e1c8ecc806842db7c053e",
+      "vertex_count": 147410,
+      "source_uasset_sha256": "7589dcb2240f292c435a59522dcf25df46aa9d46a4f614924ade24ed33513c10",
+      "source_uexp_sha256": "bc82184356a0819407f8c8c027aff575c0717662cb161c20dc2beffabc05eda8"
+    },
+    {
+      "asset": "UAV11",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV11_vertex_map.npz",
+      "source_vertex_map_sha256": "074def71c6732f2201e04781afd2bb0ff67d5051d875bed31bea2a6a1c5890a0",
+      "vertex_count": 108574,
+      "source_uasset_sha256": "8dc0e7565c8e13aaefb83b7b86ab820dcf75a5bdf04d8ec219a54234c4697cce",
+      "source_uexp_sha256": "5b6483170533d8d91887e59c97bdea753fb8a17266779f4e7c563753d59c8915"
+    },
+    {
+      "asset": "UAV12",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV12_vertex_map.npz",
+      "source_vertex_map_sha256": "267a8819c7b8ec9f77d26cbda4271c75f34742b7b33ada4c6ae3ab44417df9c6",
+      "vertex_count": 68427,
+      "source_uasset_sha256": "3853c8dd234ab29c93a7b01d8f0f0fd12e25dbb916764f3154bf88cee4ce5e02",
+      "source_uexp_sha256": "bcf6e26added1d116195d4076b10c4da808344fab354f4cbcd3999d7fc8fdd24"
+    },
+    {
+      "asset": "UAV13",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV13_vertex_map.npz",
+      "source_vertex_map_sha256": "87d69aa2b4aec39d13ffab4189f04b24fc3bc8909fd7a98d8fead937e5580228",
+      "vertex_count": 76398,
+      "source_uasset_sha256": "422ac837912f8f8e1053341ecd1b239d1a30c816627bb772c99d089dde9270dc",
+      "source_uexp_sha256": "691cf9164663e5ec4435df91709eded37eee20ac22b44cd33a3a8bba945ce1fc"
+    },
+    {
+      "asset": "UAV14",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV14_vertex_map.npz",
+      "source_vertex_map_sha256": "cfb24c054892acdf53dc4b2703a98febc2d0c1eb4b5259f0429bd610af1fd44e",
+      "vertex_count": 24934,
+      "source_uasset_sha256": "a5f4fcd4ed6cf6e834a4f676fdc88c3432f36228b49882af85bbaaf07cbea6f6",
+      "source_uexp_sha256": "8e062741b5f24d31c63e02160ecf6ee2210497d2e88af7bce68f599c548a0fe0"
+    },
+    {
+      "asset": "UAV15",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV15_vertex_map.npz",
+      "source_vertex_map_sha256": "a6d0d85d8fa5a59ae8515587dd37f1bbafe0f1c746341b944ddea53b13bcf3ef",
+      "vertex_count": 115646,
+      "source_uasset_sha256": "d11855165620fb1c2694ed8a0c5fea8ad1c419096df333b327ca4b94863f01c2",
+      "source_uexp_sha256": "4519320b64bc2249138d5c6d9fbc11e2570531a1f60810dc3e64bc97a00f2d4c"
+    },
+    {
+      "asset": "UAV16",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV16_vertex_map.npz",
+      "source_vertex_map_sha256": "97be9a9a1af06d5d8c1abd4a34cad215f9294b291c89358b0666b05f9665538b",
+      "vertex_count": 66939,
+      "source_uasset_sha256": "b9fb556ad354e40aa3fe27eaf9da6e1063e3c98498174b86fa1adf603c388bab",
+      "source_uexp_sha256": "446fad2a3c4be24e8bb577f1d598dd30d8282ce45f7085589d9e23bf10d177d8"
+    },
+    {
+      "asset": "UAV17",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV17_vertex_map.npz",
+      "source_vertex_map_sha256": "95bf4bdc55ff789513a99c308f29f357d5f07fe4c5475059469c76cec4cce87f",
+      "vertex_count": 427453,
+      "source_uasset_sha256": "1e4c39be52d151dd4cb56579e6f6551f7c498a583458a51576f310691307da5f",
+      "source_uexp_sha256": "b740e1b0c7aa292feb573d29e0866d1e4daf170a53d359aa984ce43da29e8f79"
+    },
+    {
+      "asset": "UAV18",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV18_vertex_map.npz",
+      "source_vertex_map_sha256": "ffda7333e759e7e841ce6a1b68969a5231efcebcbb70be052f67176082201e33",
+      "vertex_count": 84935,
+      "source_uasset_sha256": "b40f8e8cd1bbce6b322c9452b4861abc04dd2d1ed2ab3f4b4e62fa7b54718c8a",
+      "source_uexp_sha256": "f6de79f82df76352189215bc118d26e74d3d02f0c71072fedb1cc1c4791c0a74"
+    },
+    {
+      "asset": "UAV19",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV19_vertex_map.npz",
+      "source_vertex_map_sha256": "000c884e736ea17a60cdbf789b511a41ac528a92ddd9b4680228336a6a9fdede",
+      "vertex_count": 247975,
+      "source_uasset_sha256": "8f33c2b9c045273f64eab0fb3f0286f07999c81569fad596a94c6bb1a5752f57",
+      "source_uexp_sha256": "7e64276fa26511d7139f374e85cbad537b6f936e78f08f6d05b43421dab0da37"
+    },
+    {
+      "asset": "UAV20",
+      "source_vertex_map": "/data7/lhl_new_202610/A01_Event_Sensing/asset_optimization_20261104/unreal/buffer_maps/UAV20_vertex_map.npz",
+      "source_vertex_map_sha256": "180abcae1e9963d20f4ec9199ef0d6841f88b3caedbfb24ade385592498921e0",
+      "vertex_count": 794890,
+      "source_uasset_sha256": "4cba607dca69b323d6e33108c4f7d13d6d9ba2974a856a15a52f6b2f834d4fe7",
+      "source_uexp_sha256": "cadd19bea993af6438bf726f0aacdfaeb9d4106992c1852292775dad59d4186b"
+    }
+  ]
+}

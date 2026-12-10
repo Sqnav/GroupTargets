@@ -13,6 +13,12 @@ CLEAR_APPROACH_VERSION = 'clear_approach_v3'
 UNOCCLUDED_APPROACH_VERSION = 'clear_approach_v4'
 CLEAR_APPROACH_VERSIONS = (CLEAR_APPROACH_VERSION, UNOCCLUDED_APPROACH_VERSION)
 EXPERT_FOLLOW_VERSION = 'expert_follow_v1'
+FIXED_TRACK_MODE = 'synchronized_fixed_speed_track_v1'
+
+
+def is_fixed_speed_track(metadata):
+    return (is_expert_follow(metadata) and
+        motion_parameters(metadata)['expert_follow_policy'].get('trajectory_mode')==FIXED_TRACK_MODE)
 
 
 def is_expert_follow(metadata):
@@ -25,7 +31,7 @@ def default_expert_follow_policy():
     """Explicit engineering defaults, not a flight-dynamics or expert-optimality claim."""
     return dict(enabled=True,version=EXPERT_FOLLOW_VERSION,observer_max_speed_m_s=3.,target_speed_m_s=2.5,
         max_acceleration_m_s2=.75,max_yaw_rate_deg_s=10.,position_gain_s_inv=.45,
-        track_frames_bounds=[40,60],minimum_total_frames=60,maximum_frames=120,
+        track_frames_bounds=[20,30],minimum_total_frames=30,maximum_frames=60,
         follow_band_fraction=[.25,.5],hysteresis_fraction=.1,stable_entry_frames=3,
         relative_speed_tolerance_m_s=.35,center_tolerance_fraction=.12,camera_forward_offset_m=.46,
         action_space='body_delta_xyz_yaw_deg',initial_height_offset_bounds_m=[-1.,1.],
@@ -35,8 +41,10 @@ def default_expert_follow_policy():
 def expert_follow_policy(value):
     raw=value.get('expert_follow_policy',value.get('expert_follow',value))
     defaults=default_expert_follow_policy()
-    if not isinstance(raw,dict) or set(raw)-set(defaults):raise ValueError('Unknown expert-follow policy fields')
+    if not isinstance(raw,dict) or set(raw)-set(defaults)-{'trajectory_mode'}:raise ValueError('Unknown expert-follow policy fields')
     result=dict(defaults,**copy.deepcopy(raw))
+    fixed=result.get('trajectory_mode')==FIXED_TRACK_MODE
+    if 'trajectory_mode' in result and not fixed:raise ValueError('Unknown trajectory mode')
     if result['enabled'] is not True or result['version']!=EXPERT_FOLLOW_VERSION:
         raise ValueError('Enabled explicit expert-follow policy required')
     if result['action_space']!='body_delta_xyz_yaw_deg' or result['camera_forward_offset_m']!=.46:
@@ -45,13 +53,17 @@ def expert_follow_policy(value):
             'position_gain_s_inv','relative_speed_tolerance_m_s','center_tolerance_fraction','hysteresis_fraction'):
         if type(result[key]) not in (int,float) or not np.isfinite(result[key]) or result[key]<=0:
             raise ValueError('Invalid expert-follow '+key)
-    if result['observer_max_speed_m_s']<=result['target_speed_m_s'] or result['max_yaw_rate_deg_s']>30.:
+    if ((not fixed and result['observer_max_speed_m_s']<=result['target_speed_m_s'])
+            or (fixed and result['observer_max_speed_m_s']!=result['target_speed_m_s'])
+            or result['max_yaw_rate_deg_s']>30.):
         raise ValueError('Follower needs closing-speed reserve and yaw increments <=30deg')
     for key in ('minimum_total_frames','maximum_frames','stable_entry_frames'):
         if type(result[key]) is not int or result[key]<1:raise ValueError('Invalid expert-follow '+key)
     bounds=result['track_frames_bounds'];band=result['follow_band_fraction']
     if (not isinstance(bounds,list) or len(bounds)!=2 or any(type(v) is not int for v in bounds)
-            or not 2<=bounds[0]<=bounds[1]<result['maximum_frames']
+            or not 2<=bounds[0]<=bounds[1]<=result['maximum_frames']
+            or (not fixed and bounds[1]==result['maximum_frames'])
+            or (fixed and bounds!=[result['minimum_total_frames'],result['maximum_frames']])
             or not bounds[0]<=result['minimum_total_frames']<=result['maximum_frames']):
         raise ValueError('Invalid expert-follow duration bounds')
     if (not isinstance(band,list) or len(band)!=2 or not np.isfinite(band).all()
@@ -67,11 +79,12 @@ def expert_follow_policy(value):
 
 def _validate_expert_motion(result):
     settings=expert_follow_policy(result['expert_follow_policy'])
+    fixed=settings.get('trajectory_mode')==FIXED_TRACK_MODE
     if (result.get('frame_interval_s')!=1. or result.get('target_step_m')!=settings['target_speed_m_s']
             or result.get('navigation_step_m')!=settings['observer_max_speed_m_s']
             or result.get('tracking_step_m')!=settings['observer_max_speed_m_s']
-            or result.get('observer_step_policy')!='variable_bounded_by_maximum'
-            or result.get('training_phases')!=['approach','track']
+            or result.get('observer_step_policy')!=('fixed_speed_norm' if fixed else 'variable_bounded_by_maximum')
+            or result.get('training_phases')!=(['track'] if fixed else ['approach','track'])
             or result.get('following_camera_distance_m') is not None
             or result.get('following_body_distance_m') is not None
             or result.get('minimum_frames')!=settings['minimum_total_frames']
@@ -225,6 +238,8 @@ def observer_detectability_policy(config):
     geometry.setdefault('version','observer_body_cpi_geometry_v1')
     geometry.setdefault('position_reference','observer_body_origin')
     geometry.setdefault('risk_frame_count',3)
+    if 'require_group_whole_cpi' in geometry and type(geometry['require_group_whole_cpi']) is not bool:
+        raise ValueError('require_group_whole_cpi must be boolean')
     if geometry['version']!='observer_body_cpi_geometry_v1' or geometry['position_reference']!='observer_body_origin':
         raise ValueError('Invalid observer detectability geometry contract')
     if type(geometry['risk_frame_count']) is not int or not 1<=geometry['risk_frame_count']<=16:
@@ -287,6 +302,15 @@ def observer_detectability_metrics(group,observer,station,settings,*,planning=Fa
     maximum=299792458.*k/(2*rf['bandwidth_hz']);margin=settings['planning_margin_m'] if planning else 0.
     range_bad=np.any((ranges<=margin)|(ranges>=maximum-margin),axis=1)
     forward_bad=np.any(forward<=margin,axis=1);bad=range_bad|forward_bad
+    group_cpi=None
+    if settings['geometry'].get('require_group_whole_cpi',False):
+        gpulse=group[:,:,None,:]+gv[:,:,None,:]*times[None,None,:,None]-site
+        granges=np.linalg.norm(gpulse,axis=-1)
+        gforward=gpulse@np.array([math.cos(angle),math.sin(angle),0.])
+        group_bad=np.any((granges<=margin)|(granges>=maximum-margin)|(gforward<=margin),axis=(1,2))
+        bad|=group_bad
+        group_cpi=dict(group_whole_cpi_checked=bool(check_cpi),group_cpi_failed_frames=np.flatnonzero(group_bad).tolist(),
+            min_group_cpi_range_m=float(granges.min()),max_group_cpi_range_m=float(granges.max()))
     gdelta=group-site;odelta=observer-site
     gr=np.linalg.norm(gdelta,axis=2);orr=np.linalg.norm(odelta,axis=1)
     if np.any(gr<=0) or np.any(orr<=0):raise ValueError('Zero-range position in detectability geometry')
@@ -300,7 +324,7 @@ def observer_detectability_metrics(group,observer,station,settings,*,planning=Fa
     separation=np.sqrt(((gr-orr[:,None])/dr)**2+(dfd/df)**2+
         (du[:,:,0]/(2/ny))**2+(du[:,:,1]/(2/nz))**2)
     minimum=separation.min(axis=1);risk=1/(1+minimum**2)
-    return dict(passed=not bool(bad.any()),frames=len(group),whole_cpi_checked=bool(check_cpi),
+    return dict(**(group_cpi or {}),passed=not bool(bad.any()),frames=len(group),whole_cpi_checked=bool(check_cpi),
         failed_frames=np.flatnonzero(bad).tolist(),observer_range_failed_frames=np.flatnonzero(range_bad).tolist(),
         observer_forward_failed_frames=np.flatnonzero(forward_bad).tolist(),
         min_observer_range_m=float(ranges.min()),max_observer_range_m=float(ranges.max()),min_observer_forward_m=float(forward.min()),
@@ -652,10 +676,10 @@ def validate_unoccluded_frames(metadata,frames,position_tolerance=1e-6):
         rotation=quaternion_matrix(q/np.linalg.norm(q))
         quaternion_distance_deg(q,q)
         if is_expert_follow(metadata):
-            if np.max(np.abs(rotation[:,2]-[0.,0.,1.]))>.002:
-                raise ValueError('4D expert actions require fixed zero observer roll/pitch')
-            if not captured and abs(float(frame.get('observer_pitch_rad',0.)))>1e-8:
-                raise ValueError('4D expert planned pitch must remain zero')
+            from observer_view import validate_fixed_attitude,fixed_pitch
+            validate_fixed_attitude(spec,q/np.linalg.norm(q))
+            if not captured and abs(float(frame.get('observer_pitch_rad',0.))-fixed_pitch(spec))>1e-8:
+                raise ValueError('4D expert planned pitch must match its episode-constant pitch')
         else:
             _,expected_pitch,expected_q=look_at_orientation(position,group.mean(axis=0))
             if quaternion_distance_deg(q,expected_q)>.05:
@@ -677,6 +701,8 @@ def validate_unoccluded_frames(metadata,frames,position_tolerance=1e-6):
         else:
             origin=expected_camera;cq=q
             orientations=np.tile(yaw_pitch_quaternion(float(frame['target_yaw_rad'])),(len(group),1))
+        from observer_view import validate_view
+        validate_view(spec,origin,cq/np.linalg.norm(cq),group,tolerance_m=position_tolerance)
         value=evaluate_group_visibility(origin,cq/np.linalg.norm(cq),group,orientations,reference,
             width=width,height=height,hfov_deg=hfov,policy=policy)
         if not value['accepted']:
@@ -701,6 +727,7 @@ def validate_expert_follow_geometry(group,observer,metadata,frames,position_tole
     movement=motion_parameters(metadata)
     if movement.get('version')!=EXPERT_FOLLOW_VERSION:raise ValueError('Expert-follow motion required')
     settings=expert_follow_policy(movement['expert_follow_policy'])
+    fixed=settings.get('trajectory_mode')==FIXED_TRACK_MODE
     if _expert_value(metadata,'expert_follow_policy')!=settings:
         raise ValueError('Expert policy differs from the frozen motion policy')
     spec=metadata.get('scenario_spec',metadata.get('planner_metadata',{}).get('scenario_spec',{}))
@@ -712,13 +739,20 @@ def validate_expert_follow_geometry(group,observer,metadata,frames,position_tole
     axis=np.asarray(goal.get('relative_axis_planner'),float)
     if (band.shape!=(2,) or outer.shape!=(2,) or axis.shape!=(3,) or not np.isfinite([*band,*outer,*axis,reference]).all()
             or not 0<outer[0]<band[0]<reference<band[1]<outer[1] or abs(np.linalg.norm(axis)-1)>1e-8
-            or abs(axis[2])>1e-8 or goal.get('condition_required') is not True or goal.get('action_space')!=settings['action_space']):
+            or goal.get('condition_required') is not True or goal.get('action_space')!=settings['action_space']):
         raise ValueError('Finite explicit expert distance-band goal required')
     near=float(metadata.get('camera_termination_distance_m',movement['camera_termination_distance_m']))
     far=float(metadata.get('maximum_clear_camera_distance_m',movement['maximum_clear_camera_distance_m']))
     expected_band=near+(far-near)*np.asarray(settings['follow_band_fraction'])
     expected_outer=expected_band+np.array([-1,1])*(far-near)*settings['hysteresis_fraction']
-    expected_axis=np.array([np.cos(spec['observer_initial_azimuth_rad']),np.sin(spec['observer_initial_azimuth_rad']),0.])
+    from observer_view import relative_axis,fixed_pitch,validate_fixed_attitude,view_policy
+    upward=view_policy(spec)
+    if upward and (_expert_value(metadata,'observer_view_policy')!=upward
+            or _expert_value(metadata,'observer_fixed_pitch_deg')!=spec['observer_fixed_pitch_deg']):
+        raise ValueError('Look-up metadata differs from the frozen scenario')
+    expected_axis=relative_axis(spec)
+    if abs(float(goal.get('observer_fixed_pitch_rad',0.))-fixed_pitch(spec))>1e-8:
+        raise ValueError('Expert goal camera pitch differs from the frozen scenario')
     if not np.allclose(axis,expected_axis,atol=1e-8) or abs(reference-float(band.mean()))>1e-8:
         raise ValueError('Expert goal reference axis/setpoint differs from the frozen scenario')
     if not np.allclose(band,expected_band,atol=1e-8) or not np.allclose(outer,expected_outer,atol=1e-8):
@@ -730,19 +764,31 @@ def validate_expert_follow_geometry(group,observer,metadata,frames,position_tole
     if not movement['minimum_frames']<=len(frames)<=movement['maximum_frames']:
         raise ValueError('Expert duration outside frozen bounds')
     start=int(metadata['tracking_start_frame'])
-    if not 1<=start<len(frames)-1:raise ValueError('Expert must include approach and sustained following')
-    if metadata.get('training_phases')!=['approach','track']:
+    if (start!=0 if fixed else not 1<=start<len(frames)-1):raise ValueError('Invalid tracking start for trajectory mode')
+    if metadata.get('training_phases')!=(['track'] if fixed else ['approach','track']):
         raise ValueError('Expert consumers must expose both approach and track')
     center=group.mean(1);velocity=np.diff(observer,axis=0)
     offset=float(spec.get('expert_initial_height_offset_m',0.))
     yaw_error=float(spec.get('expert_initial_yaw_error_deg',0.))
-    if (not settings['initial_height_offset_bounds_m'][0]<=offset<=settings['initial_height_offset_bounds_m'][1]
+    if ((not upward and not settings['initial_height_offset_bounds_m'][0]<=offset<=settings['initial_height_offset_bounds_m'][1])
             or not settings['initial_yaw_error_bounds_deg'][0]<=yaw_error<=settings['initial_yaw_error_bounds_deg'][1]
             or abs((observer[0,2]-center[0,2])+offset)>2*position_tolerance):
         raise ValueError('Expert initial height/yaw offset differs from frozen bounds/state')
+    if upward:
+        expected_offset=float(spec['initial_distance_m'])*expected_axis[2]
+        if abs(offset-expected_offset)>1e-8 or yaw_error!=0:
+            raise ValueError('Look-up initial state differs from the frozen oblique viewing axis')
     speed=np.linalg.norm(velocity,axis=1)
     tolerance=float(position_tolerance)
     if np.any(speed>settings['observer_max_speed_m_s']+2*tolerance):raise ValueError('Expert observer exceeds speed bound')
+    if fixed:
+        if not np.allclose(speed,settings['observer_max_speed_m_s'],atol=2*tolerance,rtol=0):
+            raise ValueError('Observer speed norm must equal the fixed speed on every step')
+        relative=observer-center
+        if not np.allclose(relative,relative[0],atol=2*tolerance,rtol=0):
+            raise ValueError('Synchronized observer must preserve its group-relative position')
+        for key in ('navigation_steps','navigation_step_count','navigation_frame_count','navigation_path_length_m'):
+            if _expert_value(metadata,key)!=0:raise ValueError('Track-only data must have zero approach: '+key)
     if np.any(np.linalg.norm(np.diff(velocity,axis=0),axis=1)>settings['max_acceleration_m_s2']+4*tolerance):
         raise ValueError('Expert observer exceeds acceleration bound')
     if not np.allclose(np.linalg.norm(np.diff(group,axis=0),axis=-1),movement['target_step_m'],atol=tolerance,rtol=0):
@@ -757,8 +803,7 @@ def validate_expert_follow_geometry(group,observer,metadata,frames,position_tole
         captured='observer' in f
         q=np.asarray(f['observer']['orientation_wxyz'] if captured else f['observer_orientation_wxyz'],float)
         q=q/np.linalg.norm(q);rotation=quaternion_matrix(q)
-        if np.max(np.abs(rotation[:,2]-[0.,0.,1.]))>.002:
-            raise ValueError('Expert 4D action has unrecorded roll/pitch control')
+        validate_fixed_attitude(spec,q)
         value=float(np.arctan2(rotation[1,0],rotation[0,0]));yaw.append(value)
         actual_camera=(f['camera']['camera_position_ned'] if captured else camera_position_from_body(position,q,metadata.get('camera_offset_body_m',[.46,0.,0.])))
         camera.append(actual_camera)
@@ -787,6 +832,7 @@ def validate_expert_follow_geometry(group,observer,metadata,frames,position_tole
     required=int(_expert_value(metadata,'required_qualified_track_frames'))
     if not settings['track_frames_bounds'][0]<=required<=settings['track_frames_bounds'][1] or spec.get('required_qualified_track_frames')!=required:
         raise ValueError('Expert follow-duration target differs from frozen scene')
+    if fixed and len(frames)!=required:raise ValueError('Track-only sequence was shortened or extended')
     previous_group=np.asarray(_expert_value(metadata,'controller_initial_group_velocity_planner_m_s'))*np.array([1.,-1.,-1.])
     streak=0;qualified=0
     width=int(metadata.get('image_width',metadata.get('resolution',[1280,720])[0]));height=int(metadata.get('image_height',metadata.get('resolution',[1280,720])[1]))
@@ -819,7 +865,8 @@ def validate_expert_follow_geometry(group,observer,metadata,frames,position_tole
 def validate_expert_follow_plan(plan):
     """Validate new bounded-speed experts without reinterpreting old clear approaches."""
     meta=plan['metadata'];frames=plan['frames']
-    if not meta.get('direct_pose_required') or not meta.get('allow_hold'):
+    fixed=is_fixed_speed_track(meta)
+    if not meta.get('direct_pose_required') or meta.get('allow_hold') is not (not fixed):
         raise ValueError('Expert plans require the explicit bounded-speed pose-control contract')
     if not frames or [f.get('frame_idx') for f in frames]!=list(range(len(frames))):
         raise ValueError('Consecutive expert frame indices required')
@@ -838,3 +885,62 @@ def validate_expert_follow_plan(plan):
     validate_observer_detectability_geometry(group,observer,meta,planning=True)
     validate_station_sampling_geometry(meta,frames)
     return int(meta['tracking_start_frame'])
+
+
+def validation_input_identity():
+    """Bind a short-lived preflight result to all loaded validation dependencies."""
+    import hashlib
+    root=Path(__file__).resolve().parents[1]
+    files=list((root/'scripts').rglob('*.py'))+list((root/'configs').glob('*.json'))
+    identity={str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in sorted(files)}
+    catalog=json.loads((root/'configs/visibility_mesh_sources.json').read_text())
+    for asset in catalog['assets']:
+        p=Path(asset['source_vertex_map']);st=p.stat()
+        identity[str(p)]=[st.st_dev,st.st_ino,st.st_size,st.st_mtime_ns,st.st_ctime_ns]
+    return identity
+
+
+def validated_plan_receipt(plan_path):
+    """Validate once; the parent keeps this receipt private until child launch."""
+    import hashlib,os
+    path=Path(plan_path).resolve();identity=validation_input_identity()
+    raw=path.read_bytes();plan=json.loads(raw);start=validate_plan(plan)
+    if identity!=validation_input_identity() or path.read_bytes()!=raw:
+        raise ValueError('Plan or validation dependencies changed during preflight')
+    return plan,dict(version=1,parent_pid=os.getpid(),plan_path=str(path),
+        plan_sha256=hashlib.sha256(raw).hexdigest(),start_frame=int(start),inputs=identity)
+
+
+def sealed_plan_receipt(receipt):
+    """Anonymous, immutable descriptor; no reusable on-disk bypass marker."""
+    import fcntl,os
+    fd=os.memfd_create('validated-plan',os.MFD_ALLOW_SEALING|os.MFD_CLOEXEC)
+    try:
+        with os.fdopen(os.dup(fd),'wb') as stream:
+            stream.write(json.dumps(receipt,sort_keys=True).encode())
+        seals=fcntl.F_SEAL_SEAL|fcntl.F_SEAL_SHRINK|fcntl.F_SEAL_GROW|fcntl.F_SEAL_WRITE
+        fcntl.fcntl(fd,fcntl.F_ADD_SEALS,seals);os.lseek(fd,0,os.SEEK_SET)
+        return fd
+    except BaseException:
+        os.close(fd);raise
+
+
+def consume_plan_receipt(fd,plan_path,raw):
+    """Only a sealed result inherited from this child's actual parent may skip."""
+    import fcntl,hashlib,os
+    try:
+        seals=fcntl.F_SEAL_SEAL|fcntl.F_SEAL_SHRINK|fcntl.F_SEAL_GROW|fcntl.F_SEAL_WRITE
+        if fcntl.fcntl(fd,fcntl.F_GET_SEALS)&seals!=seals:
+            raise ValueError('Plan validation descriptor is not sealed')
+        size=os.fstat(fd).st_size
+        if not 0<size<2000000:raise ValueError('Invalid plan validation receipt size')
+        receipt=json.loads(os.pread(fd,size,0))
+        if (receipt.get('version')!=1 or receipt.get('parent_pid')!=os.getppid()
+                or receipt.get('plan_path')!=str(Path(plan_path).resolve())
+                or receipt.get('plan_sha256')!=hashlib.sha256(raw).hexdigest()
+                or receipt.get('inputs')!=validation_input_identity()
+                or type(receipt.get('start_frame')) is not int or receipt['start_frame']<0):
+            raise ValueError('Preflight receipt differs from parent, plan or validation dependencies')
+        return receipt['start_frame']
+    finally:
+        os.close(fd)

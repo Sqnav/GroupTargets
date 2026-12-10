@@ -13,7 +13,8 @@ def validate_metadata(metadata):
     policy=metadata.get('formation_spacing_policy')
     if policy is None:return False
     if policy==SAMPLED_POLICY:
-        if metadata.get('formation_geometry_version')!=SAMPLED_GEOMETRY_VERSION:
+        from formation_counts import HORIZONTAL_GEOMETRY_VERSION
+        if metadata.get('formation_geometry_version') not in (SAMPLED_GEOMETRY_VERSION,HORIZONTAL_GEOMETRY_VERSION):
             raise ValueError('Unsupported continuous formation geometry version')
         value=float(metadata.get('formation_spacing_m',float('nan')))
         bounds=metadata.get('formation_spacing_bounds_m',[4.,8.])
@@ -31,6 +32,9 @@ def validate_nearest_neighbours(metadata,positions,tolerance=1e-6):
     points=np.asarray(positions,dtype=float)
     if points.ndim not in (2,3) or points.shape[-1]!=3 or points.shape[-2]<2 or not np.isfinite(points).all():
         raise ValueError('Formation spacing requires finite group positions')
+    from formation_counts import HORIZONTAL_GEOMETRY_VERSION
+    if metadata.get('formation_geometry_version')==HORIZONTAL_GEOMETRY_VERSION and np.any(np.ptp(points[...,2],axis=-1)>2*tolerance):
+        raise ValueError('Horizontal formation members must have the same geometric-center height')
     distance=np.linalg.norm(points[..., :,None,:]-points[...,None,:,:],axis=-1)
     ids=np.arange(points.shape[-2]);distance[...,ids,ids]=np.inf
     nearest=distance.min(axis=-1);expected=float(metadata['formation_spacing_m'])

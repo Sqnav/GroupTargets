@@ -33,7 +33,7 @@ def transform_acceptance(instrument):
 
 def run(args):
     data=Path(args.protocol_data_root);visual=Path(args.visual_root);out=Path(args.protocol_output)
-    for source in (data,visual,Path(args.output),Path(args.radar_rectangular),Path(args.radar_hann)):
+    for source in (data,visual,Path(args.output),Path(args.radar_rectangular)):
         if out.resolve().is_relative_to(source.resolve()) or source.resolve().is_relative_to(out.resolve()):
             raise ValueError('Protocol output must be separate from its sources')
     splits_path=Path(args.protocol_splits);splits=json.loads(splits_path.read_text())
@@ -46,10 +46,10 @@ def run(args):
     if not names or len(set(names))!=len(names) or not set(names)<=set(available):raise ValueError('Invalid input-protocol episode selection')
     visual_profile=profile(visual);loc=json.loads((visual/'localization/prediction_results/current/manifest.json').read_text())
     current_root=Path(loc.get('binding',loc)['phase_output']);current=json.loads((current_root/'manifest.json').read_text())
-    windows=['rectangular','hann'] if args.window=='both' else [args.window]
+    windows=['rectangular']
     sources={};radar_sources={};radar_summaries={};contracts={};instrument=None
     for window in windows:
-        root=Path(args.radar_rectangular if window=='rectangular' else args.radar_hann)
+        root=Path(args.radar_rectangular)
         radar_summaries[window]=json.loads((root/'summary.json').read_text())
         if radar_summaries[window].get('status')!='complete':raise ValueError('Radar summary is incomplete')
         radar_sources[window]=dict(root=str(root.resolve()),summary_sha256=sha_file(root/'summary.json'))
@@ -162,9 +162,8 @@ def main(argv=None):
     p.add_argument('--visual-root',default=str(PROJECT/'results/uav_vision'))
     p.add_argument('--output',default=str(PROJECT/'results/joint_processing/radar_queries'))
     p.add_argument('--radar-rectangular',default=str(PROJECT/'results/BS_echo/radar_spectra'))
-    p.add_argument('--radar-hann',default=str(PROJECT/'results/BS_echo/radar_spectra_hann'))
     p.add_argument('--config',default=str(MODULE/'configs/queries.json'))
-    p.add_argument('--window',choices=('rectangular','hann','both'),default='both')
+    p.add_argument('--window',choices=('rectangular',),default='rectangular')
     p.add_argument('--episode',action='append',type=episode_name)
     p.add_argument('--frame',action='append',type=int)
     p.add_argument('--start',type=int,default=1);p.add_argument('--count',type=int)

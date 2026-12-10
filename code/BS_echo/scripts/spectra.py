@@ -44,12 +44,9 @@ def sampling_grid(instrument):
 
 
 def window_vectors(mode):
-    if mode == 'rectangular':
-        return [np.ones(size, dtype=np.float32) for size in IQ_SHAPE]
-    if mode != 'hann':
-        raise ValueError(f'Unknown window mode: {mode}')
-    windows = [0.5 - 0.5 * np.cos(2 * np.pi * np.arange(size) / size) for size in IQ_SHAPE]
-    return [(window / window.mean()).astype(np.float32) for window in windows]
+    if mode != 'rectangular':
+        raise ValueError('Only rectangular (unwindowed) processing is supported')
+    return [np.ones(size, dtype=np.float32) for size in IQ_SHAPE]
 
 
 def power_blocks(iq, windows):

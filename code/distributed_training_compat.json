@@ -1,0 +1,37 @@
+{
+  "schema": "audited_ddp_execution_upgrade_v1",
+  "helper_sha256": "fbbb4bd970ae21f1cee6270c3160ab15b7092cd367a1fa1738f3e1918663a602",
+  "scope": "Execution-only DDP migration. Model, objective, folds, global batch and input/weight identities are unchanged. Only exact recorded bytes qualify.",
+  "sources": {
+    "multimodal_fusion/localization/run.py": {
+      "previous_actual_sha256": "d2166a84cf4622acd0b64fb2b82601d86e800d137ef20270a3d41f6adf2a12e3",
+      "previous_identity_sha256": "d2166a84cf4622acd0b64fb2b82601d86e800d137ef20270a3d41f6adf2a12e3",
+      "current_actual_sha256": "880bf395cb7e05d70751c936f0bbe51a7845d4ae21ab7cf9b64738c7959594d2"
+    },
+    "multimodal_fusion/protocol/prepare_sigma.py": {
+      "previous_actual_sha256": "e315324e6d6a97f763e6e134d20cfa13d52614aa2c3d8b22756e9c42ad5a16c7",
+      "previous_identity_sha256": "e315324e6d6a97f763e6e134d20cfa13d52614aa2c3d8b22756e9c42ad5a16c7",
+      "current_actual_sha256": "08abedc5de286a7bb469b24b0b74aa277db17fd657c4e9e95ddaa98ac43a8c7c"
+    },
+    "world_model/scripts/train_dynamics.py": {
+      "previous_actual_sha256": "e3d0a328315020e0850f4a5c767ccc5748bba2824c0e4aa96de3decd203bc6c2",
+      "previous_identity_sha256": "e3d0a328315020e0850f4a5c767ccc5748bba2824c0e4aa96de3decd203bc6c2",
+      "current_actual_sha256": "20d859ecf8dd6cb19d7e5407a1f6795ae48f6cb2f8a9eb8fdaf698c12da88115"
+    },
+    "world_model/scripts/prepare_oof.py": {
+      "previous_actual_sha256": "3d738e48e6dae6ea2a90bd5454280ff504e12b40c2e5559a59189b0c617fda95",
+      "previous_identity_sha256": "27820f049e3a764724d2eafe5d01ed25ae37674b6d35a8cf736271fdd69eb2ad",
+      "current_actual_sha256": "cda3f01312344e53a172c9239499e75312f9e38bd13073dc64b8da4a36ed5318"
+    },
+    "uav_vision/scripts/phase15/oof.py": {
+      "previous_actual_sha256": "909bbf4d4bd7d26c1d3e9cfe519c3feffa4794c7d6c37f312f281c7b8f1bb4fa",
+      "previous_identity_sha256": "909bbf4d4bd7d26c1d3e9cfe519c3feffa4794c7d6c37f312f281c7b8f1bb4fa",
+      "current_actual_sha256": "26bf417885e9857b47f3c3518c34e1ea73821679f73045d8ecb59e80ff9862d2"
+    },
+    "uav_vision/scripts/phase15/pipeline.py": {
+      "previous_actual_sha256": "a755c16d29fc4d56616a1b4c01bf0f9ce3f2c6a036d2af79de6172b0a57daf6a",
+      "previous_identity_sha256": "a755c16d29fc4d56616a1b4c01bf0f9ce3f2c6a036d2af79de6172b0a57daf6a",
+      "current_actual_sha256": "4731134af4a976d61c5b92d22a6d33cafec83f9a136bcbceef180717ac67e8e2"
+    }
+  }
+}

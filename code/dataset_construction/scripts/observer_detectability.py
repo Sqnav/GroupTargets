@@ -272,7 +272,7 @@ def mixed_frame(trajectory, frame_index, config, radar, geometry, *, observer_ve
             group_supported_peak_count=sum(any(index<members for index in indices) for indices in support),
             shared_group_peak_count=sum(sum(index<members for index in indices)>1 for indices in support),
             observer_shared_group_peak_count=sum(members in indices and any(index<members for index in indices) for indices in support),
-            spectrum='periodic-Hann range profile; diagnostic only, does not change stored IQ or RVWM rectangular RA/RE',
+            spectrum='rectangular range profile; diagnostic only, does not change stored IQ or RVWM rectangular RA/RE',
             support_labels_usage='post-measurement group and observer range support only',
             interpretation='Range-profile description, not target count or full RA/RE identifiability certificate')
         row['range_separation']=dict(enabled=False,required=False,

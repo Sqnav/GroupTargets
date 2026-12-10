@@ -251,7 +251,8 @@ def render_job(job):
 def parser():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--output',default=str(PROJECT/'results/joint_processing/radar_queries'))
-    p.add_argument('--window',choices=('rectangular','hann','both'),default='both')
+    p.add_argument('--plot-output',help='Separate picture directory; numerical query files are read-only')
+    p.add_argument('--window',choices=('rectangular',),default='rectangular')
     p.add_argument('--episode',action='append',type=episode_name)
     p.add_argument('--frame',action='append',type=int)
     p.add_argument('--start',type=int,default=1);p.add_argument('--count',type=int)
@@ -260,7 +261,7 @@ def parser():
     p.add_argument('--plot-frames',type=int,default=DEFAULT_SAMPLE_FRAMES,help='Default evenly spaced frames per episode')
     p.add_argument('--all-visualizations',action='store_true',help='Explicitly disable sampling within the selected scope')
     # Query-stage options are accepted for the shared shell entry; existing files remain the plot inputs.
-    for key in ('config','visual-root','radar-rectangular','radar-hann','workers','sigma-calibration-file'):p.add_argument('--'+key)
+    for key in ('config','visual-root','radar-rectangular','workers','sigma-calibration-file'):p.add_argument('--'+key)
     return p
 
 
@@ -276,13 +277,15 @@ def evenly_spaced(values,limit):
 def visualization_plan(args):
     if args.plot_workers<1 or args.start<1 or args.plot_episodes<1 or args.plot_frames<1 or (args.count is not None and args.count<1):
         raise ValueError('Positive plot-workers/start/count/plot-episodes/plot-frames required')
-    root=Path(args.output).resolve();destination=root/'visualizations'
-    windows=['rectangular','hann'] if args.window=='both' else [args.window]
+    root=Path(args.output).resolve();destination=Path(args.plot_output).resolve() if args.plot_output else root/'visualizations'
+    if destination==root or root.is_relative_to(destination):
+        raise ValueError('Plot output must not replace the numerical query root or its parent')
+    windows=['rectangular']
     registered={}
     if (root/'summary.json').is_file():
         summary=json.loads((root/'summary.json').read_text())
         for relative in summary.get('artifacts',[]):
-            match=re.fullmatch(r'(rectangular|hann)/(episode_\d{6})/frame_(\d{5,})\.npz',relative)
+            match=re.fullmatch(r'(rectangular)/(episode_\d{6})/frame_(\d{5,})\.npz',relative)
             if match:
                 window,episode,fid=match.groups()
                 registered.setdefault((window,episode),set()).add(int(fid))
@@ -323,7 +326,7 @@ def visualization_plan(args):
 def main(argv=None):
     args=parser().parse_args(argv)
     jobs,scope=visualization_plan(args)
-    root=Path(args.output).resolve();destination=root/'visualizations'
+    root=Path(args.output).resolve();destination=Path(args.plot_output).resolve() if args.plot_output else root/'visualizations'
     print(f"[visualization] Selected {len(scope['episodes'])}/{scope['episode_pool_size']} episodes, "
         f"{len(jobs)} frame/window images; episode selection={scope['episode_selection']}, frame selection={scope['frame_selection']}.",flush=True)
     lock=None;started=False

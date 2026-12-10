@@ -114,12 +114,8 @@ def phase_command(args,config):
     return command
 
 
-def resource_args(args,world_size=None):
-    count=args.gpu_count
-    if world_size and args.device!='cpu':
-        if count!='auto' and int(count)!=world_size:raise ValueError(f'恢复训练需要保持 {world_size} 张卡；Phase 1.5 可重新自动选卡')
-        count=str(world_size)
-    values=['--gpus',args.gpus,'--gpu-count',count]
+def resource_args(args):
+    values=['--gpus',args.gpus,'--gpu-count',args.gpu_count]
     for key in ('gpu_max_util','gpu_min_free_gib','gpu_timeout','gpu_poll_seconds'):
         value=getattr(args,key)
         if value is not None:values+=['--'+key.replace('_','-'),str(value)]
@@ -196,7 +192,7 @@ def run_all(args,config):
         if args.device=='cpu' and not args.resource_plan:raise RuntimeError('检测器训练需要 CUDA；请使用默认 --device cuda')
         print('[workflow] '+detector.get('reason','检测器尚未完成')+'，先完成检测器训练。',flush=True)
         command=[sys.executable,'-B','-u','-m','uav_vision.scripts.training_launcher','--queue','--config',str(args.detector_config)]
-        code=runtime_resources.run('training',command+resource_args(args,detector.get('world_size')))
+        code=runtime_resources.run('training',command+resource_args(args))
         if code or args.resource_plan:return code
         detector=detector_status(trained,config,detector_config)
         if detector['status']!='complete':raise RuntimeError('检测器训练未产出有效权重，停止后续阶段')
@@ -267,7 +263,7 @@ def execute(args,config):
         print(json.dumps(result,ensure_ascii=False,indent=2));return 0
     if args.extract_only or state['status']!='complete':
         print('[workflow] '+('仅提取冻结视觉特征。' if args.extract_only else state['reason']+'，自动开始/恢复视觉深度训练。'),flush=True)
-        result=runtime_resources.run('training',training_command(args,config)+resource_args(args,state.get('world_size')))
+        result=runtime_resources.run('training',training_command(args,config)+resource_args(args))
         if result or args.resource_plan:return result
         if args.extract_only:return 0
         state=baseline_status(config)

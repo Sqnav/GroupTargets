@@ -15,23 +15,19 @@ ANGULAR_CANDIDATE_POLICY = "legacy_angular_peaks_then_periodic_rawfit_nms_v1"
 
 DETECTOR_VERSION = "rectangular_fft_bartlett_v1"
 
-LEGACY_DETECTOR_VERSION = "legacy_hann_fft_bartlett_v1"
 
-def hann(n):
-    return .5 - .5 * np.cos(2 * np.pi * np.arange(n) / n)
 
 def window_policy(window_mode="rectangular"):
-    """Declare every IQ axis; the historical taper requires an explicit opt-in."""
-    if window_mode not in ("rectangular", "hann_legacy"):
-        raise ValueError("window_mode must be rectangular or explicit hann_legacy")
-    taper = "periodic_hann" if window_mode == "hann_legacy" else "rectangular"
+    """Every IQ axis uses rectangular weights."""
+    if window_mode != "rectangular":
+        raise ValueError("Only rectangular processing is supported")
+    taper = "rectangular"
     return dict(mode=window_mode, range_window=taper, doppler_window=taper,
                 array_y_window=taper, array_z_window="rectangular")
 
 def _spatial_window(ny, nz, window_mode):
     policy = window_policy(window_mode)
-    # The historical detector tapered only y; z always kept its full aperture.
-    wy = hann(ny) if policy["mode"] == "hann_legacy" else np.ones(ny)
+    wy = np.ones(ny)
     return wy[:, None] * np.ones((1, nz))
 
 def subbin(values):
@@ -54,7 +50,7 @@ def transform(iq, instrument, *, window_mode="rectangular"):
         if not np.isfinite(instrument[key]) or instrument[key] <= 0:
             raise ValueError(f"Invalid {key}")
     q,k,ny,nz = x.shape
-    wr,wt = (hann(k),hann(q)) if policy["mode"] == "hann_legacy" else (np.ones(k),np.ones(q))
+    wr,wt = (np.ones(k),np.ones(q))
     requirement=instrument.get("range_separation",{})
     factor=requirement.get("range_oversampling",1) if requirement.get("enabled") else 1
     if type(factor) is not int or not 1<=factor<=8:raise ValueError("Invalid range FFT oversampling")
@@ -131,7 +127,7 @@ def periodic_boundary_nms(candidates, ny, nz):
 
 def detect(rd, power, instrument, options, *, window_mode="rectangular"):
     policy = window_policy(window_mode)
-    detector_version = LEGACY_DETECTOR_VERSION if policy["mode"] == "hann_legacy" else DETECTOR_VERSION
+    detector_version = DETECTOR_VERSION
     q,k,ny,nz = rd.shape
     wavelength = C/instrument["carrier_hz"]
     dr = range_grid_step(instrument)

@@ -21,7 +21,6 @@ RELOCATIONS={
     'uav_vision/shared/associations':'uav_vision/association/id_mapping',
     'uav_vision/shared/identity_audit':'uav_vision/association/evaluation',
     'radar_spectra':'BS_echo/radar_spectra',
-    'radar_spectra_hann':'BS_echo/radar_spectra_hann',
     '.cache':'BS_echo/.cache',
     '.runtime':'joint_processing/.runtime',
     'dataset_construction':'joint_processing/dataset_construction',

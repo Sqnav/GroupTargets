@@ -1,6 +1,6 @@
 # D2 查询诊断与观察机条件化四维查询
 
-完整入口已串联后续 Phase F，见 [JOINT_LOCALIZATION_CN.md](JOINT_LOCALIZATION_CN.md)。本页 D2 独立命令保持有效；只跑全部数值证据时使用 `--queries-only`。
+完整入口已串联后续 Phase F，保存联合定位预测与评估后停止，见 [JOINT_LOCALIZATION_CN.md](JOINT_LOCALIZATION_CN.md)。本页 D2 独立命令保持有效；只跑全部数值证据时使用 `--queries-only`。世界模型使用独立入口；H1/H2/H2.5 旧实验代码已移除。
 
 ## 启动与职责
 
@@ -10,10 +10,10 @@
 # 已有 D1 时，只执行观察机查询与 D2（推荐本次使用）
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --diagnostics-only
 
-# 完整日常流程：输入协议 → D1 → 观察机 + D2 → 共享证据 → 少量诊断图
+# 完整融合流程：σ准备 → 输入协议 → D1 → 观察机 + D2 → 共享证据 → B1/B2训练评估
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh
 
-# 小范围检查，两种窗分别分析
+# 小范围检查，使用矩形窗谱
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh \
   --diagnostics-only --episode 1 --episode 801 --diagnostics-workers 4
 
@@ -21,9 +21,9 @@ bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh \
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --diagnostics-only --check-only
 ```
 
-`--diagnostics-workers` 默认 8，可按 CPU/I/O 负载调整。`--no-visualizations` 跳过所有绘图；`--no-diagnostics` 保留原 D1 工作流；`--visualize-only` 仍然只画原 D1 抽样图，不会启动 D2。默认已串联 Phase E；`--diagnostics-only` 仅执行本页描述的诊断，`--no-shared-evidence` 可跳过 Phase E。不训练网络或启动 Phase F，详见 [SHARED_EVIDENCE_CN.md](SHARED_EVIDENCE_CN.md)。
+`--diagnostics-workers` 默认 8，可按 CPU/I/O 负载调整。`--no-visualizations` 跳过证据绘图；`--no-diagnostics` 选择原 D1 工作流；`--visualize-only` 从已有产物汇总 D1、D2、共享证据和定位图片到 `results/joint_processing/visualizations/`，不启动数值诊断或训练。`--diagnostics-only` 仅执行本页描述的诊断，不训练网络；`--queries-only` 执行至 Phase E 后停止；不带阶段选择参数则继续 Phase F 联合定位。详见 [SHARED_EVIDENCE_CN.md](SHARED_EVIDENCE_CN.md)。
 
-D1 全量查询不受绘图抽样参数影响。D2 默认分析现行 TRAIN 800 段和 validation 200 段，按 `code/uav_vision/configs/dataset_split.json` 分组，禁止用 TEST 进行开发。两种窗分别统计，不能把它们视作两份独立观测。
+D1 全量查询不受绘图抽样参数影响。D2 默认分析现行 TRAIN 800 段和 validation 200 段，按 `code/uav_vision/configs/dataset_split.json` 分组，禁止用 TEST 进行开发。当前只处理矩形窗结果。
 
 ## 模块划分
 
@@ -65,8 +65,6 @@ fD(t) = -2 * dot(p(t), velocity) / (r(t) * wavelength)
 results/joint_processing/observer_queries/
   rectangular/episode_XXXXXX/frame_XXXXX.npz
   rectangular/episode_XXXXXX/frame_XXXXX.json
-  hann/episode_XXXXXX/frame_XXXXX.npz
-  hann/episode_XXXXXX/frame_XXXXX.json
 ```
 
 NPZ 包括 `core_bin_ids`、`halo_bin_ids`、40 个脉冲的时间/位置/查询坐标、`features[24]`、有效性、Doppler 曲线和峰坐标。bin ID 按 `[range,doppler,u,v]` 的 C 顺序展平，可直接与成员窗口作集合交并比较。
@@ -98,7 +96,6 @@ results/joint_processing/query_diagnostics/
     frames.jsonl                   # 仅用于离线分析的 GT 标签和统计
     frame_XXXXX.npz                # 候选/成员/观察机重叠矩阵及误差
     complete.json
-  hann/episode_XXXXXX/...
   summary.json
 ```
 

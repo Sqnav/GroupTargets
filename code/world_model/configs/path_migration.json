@@ -1,0 +1,157 @@
+{
+  "schema": "world_model_source_relocation_v1",
+  "scope": "Exact import/config-location/source-identity relocation; algorithms and weights unchanged",
+  "sources": {
+    "src/__init__.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/__init__.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/src/__init__.py",
+      "old_sha256": "e2a01698419af1e5e1636fe783a5ce8a7ccd852fd84af22b6a4381bd488a700d",
+      "new_sha256": "b79c64a337e9044b6e3a12b00a05d1cea3e8459cf2b8b7405bf67c7fc49e64aa",
+      "normalized_algorithm_sha256": "3543b4693a36a1098850b8bc928887694ed59a6deb7d3dfd0339de01f55a77b6",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/__init__.py",
+      "previous_sha256": "b79c64a337e9044b6e3a12b00a05d1cea3e8459cf2b8b7405bf67c7fc49e64aa"
+    },
+    "src/data.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/data.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/src/data.py",
+      "old_sha256": "cf19494c276f90cdfaaa467e27bf2ca7c94581d0feb07ed3e89e5544be76f42d",
+      "new_sha256": "c9b5b8300d907c2181491c487162fceded4b83b9e122748b9094960401311d01",
+      "normalized_algorithm_sha256": "480809d0f310cd4151063f02fe510dbd1704011a9570f043e7ac8859ea589d93",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/data.py",
+      "previous_sha256": "7534632ca3bdc213f980f04711f71f25938c4709f9526a954c118d547a1183d0"
+    },
+    "src/evaluation.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/evaluation.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/src/evaluation.py",
+      "old_sha256": "affaa9846f5ac3fa21592d8c4966a9befa7e9adeb9a1522dc044f7e7aebd6a17",
+      "new_sha256": "22ccab57a598f3c34bfb824ec3bb7d074955985502c98396e175f1755c67b3dc",
+      "normalized_algorithm_sha256": "4447fde3b76707ba4b1f87039df502fecb9005b6c9ef157f1abdbae860bdb7a8",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/evaluation.py",
+      "previous_sha256": "adf38aaa3bfe43de24a75d13e930b86b52a0986987dc523fcde530db1920bc3a"
+    },
+    "src/learning/__init__.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/learning/__init__.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/src/learning/__init__.py",
+      "old_sha256": "f1f8d6a59d7dafff1efd459fe9facec8a88597f5eab26352641dc0f0b8f4ad9c",
+      "new_sha256": "f1f8d6a59d7dafff1efd459fe9facec8a88597f5eab26352641dc0f0b8f4ad9c",
+      "normalized_algorithm_sha256": "3543b4693a36a1098850b8bc928887694ed59a6deb7d3dfd0339de01f55a77b6",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/learning/__init__.py",
+      "previous_sha256": "f1f8d6a59d7dafff1efd459fe9facec8a88597f5eab26352641dc0f0b8f4ad9c"
+    },
+    "src/learning/data.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/learning/data.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/src/learning/data.py",
+      "old_sha256": "14057161fcbb23878dc701d4bd0c0802b6f0630c08d3c6b7d64fe1d5f0c998cd",
+      "new_sha256": "1213c517d2e0e59731ea183fa7a777d05baab63090a632b087b86c3b79529c16",
+      "normalized_algorithm_sha256": "ad1c84c085065ce2e9eeae71ff67367edb06eaae29f6672f5249f03534a64f99",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/learning/data.py",
+      "previous_sha256": "84d4d37cbf455f6054a8fcd2501181d43f7ff77a5031b3ee87c00cb6da584519"
+    },
+    "src/learning/losses.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/learning/losses.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/src/learning/losses.py",
+      "old_sha256": "2b740d15357cb43f66850bc3acb8fb3588476e1f5362dfcdfaa6ed027e50a9ae",
+      "new_sha256": "2b740d15357cb43f66850bc3acb8fb3588476e1f5362dfcdfaa6ed027e50a9ae",
+      "normalized_algorithm_sha256": "f20dc5c2f348de15022397377d303abd7034a5487d652a0af66b60fdb501c92d",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/learning/losses.py",
+      "previous_sha256": "2b740d15357cb43f66850bc3acb8fb3588476e1f5362dfcdfaa6ed027e50a9ae"
+    },
+    "src/learning/model.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/learning/model.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/src/learning/model.py",
+      "old_sha256": "bf1146e08b397d7eae7d3dd39acece5336bdf05b9a36458ae56f62e956bb90e3",
+      "new_sha256": "bf1146e08b397d7eae7d3dd39acece5336bdf05b9a36458ae56f62e956bb90e3",
+      "normalized_algorithm_sha256": "0def85d8249e7231d05cd4e0404428d94eae873f0e08489e826e1c29ac59a082",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/learning/model.py",
+      "previous_sha256": "bf1146e08b397d7eae7d3dd39acece5336bdf05b9a36458ae56f62e956bb90e3"
+    },
+    "scripts/prepare_oof.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/learning/oof.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/scripts/prepare_oof.py",
+      "old_sha256": "27820f049e3a764724d2eafe5d01ed25ae37674b6d35a8cf736271fdd69eb2ad",
+      "new_sha256": "3d738e48e6dae6ea2a90bd5454280ff504e12b40c2e5559a59189b0c617fda95",
+      "normalized_algorithm_sha256": "bd123a203c68381873751b3273b6cbec32ce675be5983208fc3d165f683b4630",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/learning/oof.py",
+      "previous_sha256": "f1cb43aaec1fa73361ce72b8d1ba0d84d39c22579904cff8a7a8858b3eb56c6b"
+    },
+    "scripts/train_dynamics.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/learning/run.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/scripts/train_dynamics.py",
+      "old_sha256": "d58c08b614e295274fbc9bdd85ca8d349b09284f5cd771ec9da604998c674ce8",
+      "new_sha256": "162709a77bc2fc1001212a70d2e2d908ce68b62e795fac275f3c71e038cb20f9",
+      "normalized_algorithm_sha256": "f361584537dfe0b4549388e4990c0e6e303c3c6d042f76cb12b2bffb76ee4c7b",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/learning/run.py",
+      "previous_sha256": "0c52757702a271bbbf160ac0691171bd8ebc07fc9c588434be543c8bfb5aa782"
+    },
+    "src/motion.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/motion.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/src/motion.py",
+      "old_sha256": "1453f1c956ceb86190292495f89b445150e1b7edc2ba30bcadd12dcf9ef5912e",
+      "new_sha256": "1453f1c956ceb86190292495f89b445150e1b7edc2ba30bcadd12dcf9ef5912e",
+      "normalized_algorithm_sha256": "de4738a8dd0714a4c43f17b7e06e731be38dc60cd37dcbbee2a7c21b8dab6031",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/motion.py",
+      "previous_sha256": "1453f1c956ceb86190292495f89b445150e1b7edc2ba30bcadd12dcf9ef5912e"
+    },
+    "src/plotting.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/plotting.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/src/plotting.py",
+      "old_sha256": "d6ecf133489e508898f9e59508a461a23b6fd165dea0c5d7f1ebece4338ae9cb",
+      "new_sha256": "d6ecf133489e508898f9e59508a461a23b6fd165dea0c5d7f1ebece4338ae9cb",
+      "normalized_algorithm_sha256": "8b0875fd11a0190143a4739eb5d5665d503c274e827ade9187d590d432abaf6c",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/plotting.py",
+      "previous_sha256": "d6ecf133489e508898f9e59508a461a23b6fd165dea0c5d7f1ebece4338ae9cb"
+    },
+    "scripts/run_state.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/run.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/scripts/run_state.py",
+      "old_sha256": "1d5c46e6a374623be54705772e9ce9a3f29fdb642b1d78e5f9693c29a9df8856",
+      "new_sha256": "da9b3a3f5086e7f3762592576029b526014d80efcc27ab4bcfd879fa79af4091",
+      "normalized_algorithm_sha256": "38b37bf0f501c6fd35ddab59db8f2dbfa3e08e84eee0f55a9700a5bff67d65cd",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/run.py",
+      "previous_sha256": "3eec01778f2de6ba35082e495be6e71ddde7d70e34217934b9862572e31a8ea6"
+    },
+    "src/state.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/state.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/src/state.py",
+      "old_sha256": "096b801538d93f4885cfc68beae3a4dc91f7bcdff1340008ff23ec93d0a936c5",
+      "new_sha256": "096b801538d93f4885cfc68beae3a4dc91f7bcdff1340008ff23ec93d0a936c5",
+      "normalized_algorithm_sha256": "fadc67e8549528d4d4a91608131e139aef82b61ba2deca73bc5e1052e5e3ef13",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/state.py",
+      "previous_sha256": "096b801538d93f4885cfc68beae3a4dc91f7bcdff1340008ff23ec93d0a936c5"
+    },
+    "src/tracker.py": {
+      "old_path": "/data7/ysq/GroupTargets/code/multimodal_fusion/world_model/tracker.py",
+      "new_path": "/data7/ysq/GroupTargets/code/world_model/src/tracker.py",
+      "old_sha256": "7e24a82e0f9fb5260d088f0544ba65c3049d28f7a4254643f559fe6476411fed",
+      "new_sha256": "7e24a82e0f9fb5260d088f0544ba65c3049d28f7a4254643f559fe6476411fed",
+      "normalized_algorithm_sha256": "9c52690c0a8599d4f1d9ed17cb062254a8fc075cde9b3430a917638e4cc75392",
+      "previous_path": "/data7/ysq/GroupTargets/code/world_model/tracker.py",
+      "previous_sha256": "7e24a82e0f9fb5260d088f0544ba65c3049d28f7a4254643f559fe6476411fed"
+    }
+  },
+  "compatibility_sha256": "4ef0811dc98f293b8d89db279ea0479c5cd793ffb0d164e891d852565423a01a",
+  "configuration_sha256": {
+    "world_model.json": "e84896b37ec6a6f4871c44d8603c0a5eb55c7ba314744a725389746318b745eb",
+    "world_dynamics.json": "b5f8a4d130f71d1df4ab16f9c03ad7be1837158ff3a91c1bd85d157e42e569cd"
+  },
+  "normalization": "Ignore top-level imports/module docstrings/MODULE path and implementation_sha helpers; map source identity adapter calls to their previous equivalents; all other AST nodes identical",
+  "validation": {
+    "algorithm_ast_equivalence": true,
+    "existing_G2_state_dict_strict_load_and_forward": true,
+    "upstream_workflow_tests_passed": 10,
+    "independent_workflow_order_and_read_only_checks": true,
+    "post_migration_source_edit_invalidates_reuse": true,
+    "original_G2_artifacts_unchanged": true,
+    "existing_auxiliary_oof_source_binding": "Already differs from pre-migration code identity; not relabeled or retrained"
+  },
+  "layout": "run_start.sh, scripts/, src/, configs/, docs/, tests/",
+  "layout_validation": {
+    "core_ast_equivalent": true,
+    "validated_source_count": 14,
+    "deferred_visualization_import_updated": true,
+    "workflow_and_layout_tests_passed": 15,
+    "all_cli_help_checks": true,
+    "existing_g1_g2_source_identities_preserved": true,
+    "algorithm_comparison": "Imports (including deferred visualization), MODULE paths and implementation_sha helpers excluded; every remaining AST node unchanged"
+  }
+}

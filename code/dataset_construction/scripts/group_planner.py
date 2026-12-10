@@ -254,7 +254,7 @@ def _checkpoint_contract(field,ground,seed,boundary,options,acceptor,source_over
                     ctime_ns=stat.st_ctime_ns,device=stat.st_dev,inode=stat.st_ino)
     root=Path(__file__).resolve().parents[1]
     files=list(sorted((root/'scripts').rglob('*.py')))
-    files.extend(root/'configs'/name for name in ('dataset_config.json','uav_appearance.json','planning_search.json'))
+    files.extend(root/'configs'/name for name in ('dataset_config.json','uav_appearance.json','planning_search.json','visibility_mesh_sources.json'))
     reference_table=root/'configs/uav_reference_centers.json'
     if reference_table.is_file():files.append(reference_table)
     sources={str(path.relative_to(root)):hashlib.sha256(path.read_bytes()).hexdigest() for path in files}
@@ -340,7 +340,31 @@ def formation(spec, azimuth=None):
     side = np.array([-np.sin(az), np.cos(az), 0.])
     up = np.array([0., 0., 1.])
     kind = spec["formation_type"]
-    if kind == "line":
+    from formation_counts import HORIZONTAL_GEOMETRY_VERSION,HORIZONTAL_STRUCTURES
+    if spec.get('formation_geometry_version')==HORIZONTAL_GEOMETRY_VERSION:
+        if kind not in HORIZONTAL_STRUCTURES:raise ValueError('Unsupported horizontal formation: '+kind)
+        if kind=='line':
+            xy=np.column_stack([np.arange(count)-(count-1)/2,np.zeros(count)])
+        elif kind=='v':
+            levels=np.array([0]+[((i+1)//2)*(1 if i%2 else -1) for i in range(1,count)],float)
+            xy=np.column_stack([levels,-np.abs(levels)])
+        elif kind=='ring':
+            angles=np.arange(count)*2*np.pi/count+.17
+            xy=np.column_stack([np.cos(angles),np.sin(angles)])
+        elif kind=='grid':
+            columns=int(math.ceil(math.sqrt(count)))
+            xy=np.column_stack([np.arange(count)%columns,np.arange(count)//columns])
+        elif kind=='cross':
+            xy=np.asarray([(0.,0.)]+[((i//4)+1)*(1 if i%4<2 else -1)*np.array([1.,0.] if i%2==0 else [0.,1.]) for i in range(count-1)])
+        elif kind=='diamond':
+            t=np.arange(count)*4./count;corners=np.array([[0.,1.],[1.,0.],[0.,-1.],[-1.,0.],[0.,1.]])
+            idx=np.floor(t).astype(int);alpha=t-idx
+            xy=corners[idx]*(1-alpha[:,None])+corners[idx+1]*alpha[:,None]
+        else:
+            xy=np.column_stack([1.35*(np.arange(count)%2),np.arange(count)//2])
+        offsets=xy[:,0,None]*side+xy[:,1,None]*toward_observer
+        plane='horizontal '+kind+'; equal geometric-center heights'
+    elif kind == "line":
         offsets = (np.arange(count)-(count-1)/2)[:, None]*spacing*side
         plane = "horizontal cross-track line"
     elif kind == "v":
@@ -1464,6 +1488,12 @@ def check_existing(plan, args, index):
         for key,value in dict(seed=args.seed+index-1,image_width=args.width,image_height=args.height,hfov_deg=args.hfov).items():
             if meta.get(key)!=value:raise ValueError('Existing expert plan differs from requested '+key)
         if Path(meta['udf_path']).resolve()!=Path(args.udf).resolve():raise ValueError('Existing expert plan uses another map')
+        current=json.loads((Path(__file__).resolve().parents[1]/'configs/dataset_config.json').read_text())
+        if (meta.get('formation_geometry_version')!=current.get('formation_geometry_version')
+                or meta.get('formation_member_count_choices')!=formation_member_choices(current)
+                or meta.get('observer_view_policy')!=current.get('observer_view_policy')
+                or meta.get('expert_follow_policy')!=current.get('expert_follow')):
+            raise ValueError('Existing expert plan uses different formation/view/motion settings; use a new output root')
         return
     if meta.get('motion_policy',{}).get('version') in ('clear_approach_v3','clear_approach_v4','expert_follow_v1'):
         for key,value in dict(seed=args.seed+index-1,image_width=args.width,image_height=args.height,hfov_deg=args.hfov).items():
@@ -1507,7 +1537,7 @@ def check_existing(plan, args, index):
         raise ValueError("Existing plan turn radius is outside requested bounds; choose new episode numbers")
 
 
-def main(argv=None):
+def main(argv=None, *, resources=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--udf", default="/data7/ysq/OurVLN/Plandataset/udf_cache/city_10_udf_1.0m.npy")
     from runtime_layout import directory
@@ -1684,10 +1714,11 @@ def main(argv=None):
             existing[destination] = plan
     # Historical unmarked stations need no new map load. New AGL records were
     # independently rechecked above; no frozen station is moved on reuse.
-    field = DistanceField(args.udf) if len(existing) < len(destinations) else None
+    field = ((resources.distance_field(args.udf) if resources is not None else DistanceField(args.udf))
+             if len(existing) < len(destinations) else None)
     if field is not None:
         from station_ground import get_ground_surface
-        ground = get_ground_surface()
+        ground = resources.ground_surface() if resources is not None else get_ground_surface()
     else:
         ground = None
     args.output_dir.mkdir(parents=True, exist_ok=True)

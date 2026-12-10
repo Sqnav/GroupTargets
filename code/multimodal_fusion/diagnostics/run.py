@@ -115,12 +115,12 @@ def build_plan(args,config):
             if episode in split_of:raise ValueError('Episode appears in multiple splits')
             split_of[episode]=split
     allowed={name for name,split in split_of.items() if split in ('train','validation','dev')}
-    windows=['rectangular','hann'] if args.window=='both' else [args.window]
+    windows=['rectangular']
     summary=json.loads((query_root/'summary.json').read_text())
     if summary.get('status')!='complete':raise ValueError('Finish D1 queries before D2')
     registered=defaultdict(set)
     for relative in summary.get('artifacts',[]):
-        match=re.fullmatch(r'(rectangular|hann)/(episode_\d{6})/frame_(\d{5,})\.npz',relative)
+        match=re.fullmatch(r'(rectangular)/(episode_\d{6})/frame_(\d{5,})\.npz',relative)
         if match:
             window,name,fid=match.groups();registered[(window,name)].add(int(fid))
     available=sorted({name for window,name in registered if window in windows}&allowed)
@@ -132,7 +132,7 @@ def build_plan(args,config):
         observer_query_sha256=sha_file(DIRECTORY.parent/'observer/query.py'))
     jobs=[];total=0
     for window in windows:
-        radar_root=Path(args.radar_rectangular if window=='rectangular' else args.radar_hann)
+        radar_root=Path(args.radar_rectangular)
         radar=json.loads((radar_root/'summary.json').read_text());radar_sha=sha_file(radar_root/'summary.json')
         for name in episodes:
             ids=registered.get((window,name),set());selected=sorted(ids) if args.frame is None else sorted(args.frame)
@@ -175,9 +175,8 @@ def main(argv=None):
     p.add_argument('--diagnostics-splits',default=str(PROJECT/'code/uav_vision/configs/dataset_split.json'))
     p.add_argument('--visual-root',default=str(PROJECT/'results/uav_vision'))
     p.add_argument('--radar-rectangular',default=str(PROJECT/'results/BS_echo/radar_spectra'))
-    p.add_argument('--radar-hann',default=str(PROJECT/'results/BS_echo/radar_spectra_hann'))
     p.add_argument('--diagnostics-workers',type=int,default=8)
-    p.add_argument('--window',choices=('rectangular','hann','both'),default='both')
+    p.add_argument('--window',choices=('rectangular',),default='rectangular')
     p.add_argument('--episode',action='append',type=episode_name);p.add_argument('--frame',action='append',type=int)
     p.add_argument('--start',type=int,default=1);p.add_argument('--count',type=int)
     p.add_argument('--check-only',action='store_true');p.add_argument('--no-plots',action='store_true')

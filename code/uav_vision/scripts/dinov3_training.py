@@ -63,15 +63,16 @@ def write_frozen(path, value):
 # Only this exact previous trainer may migrate its source identity for batch resumption.
 BATCH_RESUME_PREVIOUS_SHA = "e1b62982332d3f1336eff1c04f4fd42367fabf945a17b27dd117f759eebca8e2"
 BATCH_RESUME_BATCH16_SHA = "618fe9ff782c1fd2d863eeb47de92c2dba8a61ce464ce9013ce91624ea426c24"
+ELASTIC_GPU_PREVIOUS_SHA = "5fcbf78dd0293096d50f543938fec289ec242a4c2a554fa1d5890655cce3a7b4"
 
 
 def compatible_resume_config(old,new):
-    """Permit batch-size changes and GPU relocation with the same world size."""
+    """Resume at an epoch boundary with any positive GPU count and batch size."""
     def count(config):
         ids=config.get('gpus',[])
         return len(ids) if isinstance(ids,list) else len(str(ids).split(','))
     excluded={'batch_per_gpu','gpus'}
-    return (int(new['batch_per_gpu'])>0 and count(old)==count(new) and
+    return (int(new['batch_per_gpu'])>0 and count(old)>0 and count(new)>0 and
         {k:v for k,v in old.items() if k not in excluded}=={k:v for k,v in new.items() if k not in excluded})
 
 
@@ -93,12 +94,14 @@ def publish_run_manifest(path,candidate):
     if old_sources[source_key]!=new_sources[source_key]:
         old_batch=previous['config']['batch_per_gpu'];new_batch=candidate['config']['batch_per_gpu']
         approved=((old_sources[source_key]==BATCH_RESUME_PREVIOUS_SHA and old_batch==4 and new_batch in (8,16))
-            or (old_sources[source_key]==BATCH_RESUME_BATCH16_SHA and old_batch==16 and new_batch==8))
+            or (old_sources[source_key]==BATCH_RESUME_BATCH16_SHA and old_batch==16 and new_batch==8)
+            or old_sources[source_key]==ELASTIC_GPU_PREVIOUS_SHA)
         if not (approved and new_sources[source_key]==sha256(__file__)):
             raise ValueError('Unapproved training source change')
     checkpoint=path.parent/'last.pt'
     event=dict(previous_batch_per_gpu=previous['config']['batch_per_gpu'],batch_per_gpu=candidate['config']['batch_per_gpu'],
         previous_gpus=previous['config']['gpus'],gpus=candidate['config']['gpus'],
+        previous_source_sha256=old_sources,source_sha256=new_sources,
         resumed_checkpoint_sha256=sha256(checkpoint) if checkpoint.is_file() else None,
         previous_manifest_sha256=sha256(path),updated_unix=time.time())
     write(path,dict(candidate,configuration_transitions=history+[event]))
@@ -129,7 +132,7 @@ def dataset_inventory(config):
     if not data.is_dir(): raise ValueError('Dataset directory is missing')
     protocol, index, splits = (read(data/name) for name in ('protocol.json','dataset.json','splits.json'))
     protocol_sha = sha256(data/'protocol.json')
-    if (protocol.get('schema')!='optical_center_dataset_v1' or index.get('protocol_sha256')!=protocol_sha
+    if (protocol.get('schema') not in ('optical_center_dataset_v1','rendered_optical_center_dataset_v1') or index.get('protocol_sha256')!=protocol_sha
             or splits!=protocol['splits'] or index['counts']!=protocol['counts']):
         raise ValueError('Published dataset identity/splits differ')
     splits=read_splits(data,protocol,config)

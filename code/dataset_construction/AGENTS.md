@@ -1,5 +1,27 @@
 # 项目执行约定
 
+当前已生效（2026-12-09）：用户授权优化发布前重复全量验收，本条替代历史“最终发布必须再次全读所有RGB/IQ”的执行要求。保留原生成阶段的完整内容、数值与来源验收；发布复用生产echo的精确属性证明（内含采集凭证、配置、来源、库版本和每个RGB/IQ文件dev/ino/mode/size/mtime_ns/ctime_ns），不是只看passed标记。逐段检查元数据SHA、计划、帧序号/清单、RGB资格SHA与IQ来源绑定；缺少/失效证明仅该段回原完整SHA/解码/数值检查，读取期间或提交前文件变化拒绝发布。默认4个CPU线程（沿用--validation-workers 1..16），任一失败取消未启动的检查；正式--validate仍全读。最后保留syncfs、清单SHA、原子交换和提交后旧数据清理，不改变生成物理逻辑。
+
+本轮原发布日志出现KeyboardInterrupt，随后已实测launch_guard及全部workspace锁空闲；未发送任何停止信号。通过原resume_verification_update的v2顺序事务直接应用了协调器和发布器，当前不再待激活。事务分别位于reports/resume_verification_upgrade/1eebf3feeacf0c77/与2a90190373d94ebb/；仅未来实现身份与生产marker/status同步，原始RGB/IQ、规划资格、phase_state和既有缓存字节保留。发布器精确迁移记录源文件before/after stat，仅允许该publisher文件的精确SHA更新复用历史属性证明；其他生成器/验收器/配置/数据变化不允许替换签名。已有调度锁优化一并应用，4处原修改保留，源SHA与中断恢复检查仍在。
+
+完整1000段RGB/IQ状态直接进入发布来源索引与验收，不再回跑生产阶段或等待GPU/场景；调度器对完整状态仅作资源提示，发布器仍验收实际文件。发布进度改为0/1000段，并显示凭证复用/完整检查数，汇总与落盘分别标注；reports/publication_progress.json供唯一shell和只读monitor共用。未自动启动生成或正式发布，由用户原build_dataset.sh继续。
+
+验证：真实8段306帧新旧库存完全一致，原串行完整验收11.7094s、复用1.9887s（减少83.0%，局部样本，不是全流水线保证）；断言零RGB/IQ内容读取/解码。临时夹具覆盖缺缓存回退、同尺寸损坏恢复mtime、额外/缺失文件、错误IQ形状、中途修改拒绝；1000项轻量编排夹具验证最大并发4、排序清单、失败阻止发布、事务提交/幂等。精确SHA迁移、运行锁拒绝、两步中断续放、v1兼容、历史publisher属性证明限定、259/1000显示与落盘/错误/完成显示检查通过。夹具发布日志不能解释为正式数据已覆盖。 应用后新进程只读核对全部1000段，1000份echo凭证均匹配（含精确publisher迁移），4线程耗时67.2635s，RGB/IQ内容读取为0；实际episode_000001发布库存复用成功。该67秒仅为全批凭证核对，不含生产来源索引、库存汇总、syncfs和正式提交；未启动正式发布。
+
+新路径只适用于生产echo且camera_optical_center；从原子只读的scoped master取快照，在全局锁外执行原select_episode_config及光心模型独立子进程验证。非生产/规划/body/旧式进程内RF验证保持原串行路径，禁止并发修改共享RF模块状态。每个worker仅缓存一份按episode/scoped RF/plan/捕获meta+frames/原IQ metadata路径属性/验证来源绑定的配置；输入变化重新验，验证前后变化拒绝缓存，返回深拷贝防止不同成员污染。生产只读取冻结station并核对，不新增station也不持锁重写主配置；其他模式的站点写入仍保持原锁。显示区分“准备IQ配置”“等待核验”“核验”，不把准备时间一直显示成核验。
+
+验证：12线程模拟每次80ms验证，旧全局串行0.968s、并行0.108s（模拟调度测试，非全流水线提速保证）；最大并发1→12，重复sync零新增验证；其他线程持全局锁时准备可完成。mutable返回隔离、不同episode不串用、输入中途修改拒绝、冻结station不一致拒绝及非生产回退通过。真实episode_000001新旧配置/输出路径完全相同，首次原路径7.855s/新路径5.400s（当时负载下单例）、复用0.024s；不据此声称真实12卡线性提速。空闲激活、活动锁拒绝、来源漂移、幂等及中断恢复回归通过。未启动GPU生成或修改运行中任务。
+
+当前生效状态（2026-12-09）：核验流程合并、采集凭证汇总与IQ原卡续跑均已应用。用户最新授权进一步减少全部不必要的重复核验，本条取代旧约定中“所有IQ核验绝不缓存”的限制：保留完整数值/SHA验收，但允许复用精确文件状态绑定的验收证明，最终发布按顶部规则复用精确凭证，缺失或变化时完整读取。
+
+本轮single_IQ_verification_reusable_receipt_v1已在任务自然处于interrupted、launch_guard及所有已知workspace锁均空闲时应用，未向任何进程发信号。精确源码/状态/marker迁移保存在reports/resume_verification_upgrade/8997f26b0ebb8e12/transaction.json；原始RGB/IQ及旧phase_state保持原样。当前不需等待下次激活，直接用原shell续跑。没有启动新的采集/IQ生成。
+
+IQ检查链：保留生成器check-only逐文件完整核验（含原物理来源、实际GPU、SHA、dtype/shape/finite及行信息）；父进程在该命令前后绑定capture/配置/来源/库版本、manifest和每个IQ文件dev/ino/mode/size/mtime_ns/ctime_ns。仅本次成功命令且快照一致，可在写凭证时复用已验收SHA和源配置，省去第二次大文件读取/来源子进程。worker输出原子改名发布允许外层目录变化，但所有内层文件和IQ子目录身份必须相同。新输出完成凭证后保存独立resume_checks/echo.json；收尾/续跑匹配精确签名才复用，变化/缺失/损坏缓存回原完整检查。旧输出无该记录时，必须真实完整验一次才建档；不从passed标记凭空生成可信缓存。显式rebuild保留原路径；发布端现采用顶部记录的凭证复用和逐段完整回退。
+
+采集检查继续使用v2：plan/capture凭证内容与RGB/相关源配置绑定，IQ状态写入和调度器变动不再使采集验收失效。record_phase(capture)也复用已认证的qualified inventory，避免每生成一段IQ又解码一次RGB。来源代码/配置改变仍需独占迁移或重启，不能静默混用。
+
+验证：合成小型复数IQ夹具覆盖跨进程式缓存复用、禁止大文件读取/来源子进程、同尺寸恢复mtime损坏、增删IQ、NaN、dtype/shape、过期命令证明与配置变化拒绝；原子目录发布保持证明、损坏不提交有效缓存。真实40帧episode的完整输出与历史凭证一致，复用重建输入与历史输入一致。该段首次含来源核验6.83s，复用0.057s，仅为局部样本。已对当前164段/6648帧约64.9GiB完成首次完整验收建档，16 CPU进程69.508s，失败0，生成IQ=0。新进程实跑默认4线程1000段checked_episodes(('echo',))为15.074s，识别164段已完成；断言零IQ大文件读取、零来源核验调用。该次验证时5段失败仍待原卡续跑；当前1000段RGB/IQ已全部通过，发布尚未完成。激活锁、源码漂移、幂等、中断重放回归通过。
+
 本文件只保留现行约定；已被覆盖的逐轮历史记录不再追加。工作目录为 `/data7/ysq/GroupTargets/code/dataset_construction`，Python 使用 `/data7/ysq/GroupTargets/.venv/bin/python`，以 ysq 身份运行。
 
 ## 文件管理
@@ -12,19 +34,65 @@
 
 ## 当前授权与数据保护
 
-- 用户2026-11-30要求全部项目.sh按GPU利用率自动选择设备与数量。build_dataset.sh经code/runtime_resources.py调度，GPU任务默认3次采样最大利用率<50%（用户2026-12-02更新）、空闲显存≥24GiB，使用全部合格卡，支持手动数量/卡与仅预览，持有项目GPU锁至子任务回收完成。只读校验、监控和纯CPU阶段不申请GPU，已冻结构建亲和不能自动更换。旧固定0–5启动约定由此项覆盖；不新增实际采集任务。
+- 2026-12-09当前状态：speed5批次因剩余14段全绑GPU2而出现单卡收尾，用户授权动态队列。已核实并SIGINT正常停止协调器，987份已通过资格/RGB保留、13段未完成。reports/dynamic_planning_upgrade在launch_guard+idle_workspace独占下保留原源码/状态/marker/配置/计划/资格/元数据SHA，只迁移未来build_dataset_parallel.py身份；未完成活动搜索游标因源码合同变化留证，保持原场景和种子。新公共规划队列分发新场景，活动GPU断点/候选恢复仍原卡；设备归属在claim时记录，失败新场景可换卡，不把已通过段重做。临时6worker/13任务协调器回归、重复claim防护、设备断点拒绝、终止清理及echo/rebuild原队列检查通过；未启动真实City10/全批，由用户原shell续跑。此前轻量续跑索引和完整阶段屏障保持：启动核对manifest/路径/大小，完整图像SHA/解码与几何验收在屏障执行；新候选逐段实采验收不取消。主进度按已通过/未完成显示，扫描数量单独展示。
+
+- 2026-12-09重复校验优化：用户授权精简重复RGB/几何验证。已核实并SIGINT停止speed5协调器，保留423段通过资格与原始RGB。reports/validation_reuse_upgrade在launch_guard+idle_workspace独占下快照原源码/status/marker/保护输入，仅迁移未来build_dataset.py与build_dataset_parallel.py身份，旧计划/资格/来源不改。首次阶段任务检查与屏障检查默认4个CPU线程按episode并行（--validation-workers 1..16），结果按原episode顺序汇总，线程不写任务状态。几何成功缓存推广至规划/生产同进程；RGB成功解码和SHA仅缓存进程内摘要，不保留图片数组，绑定PID/路径/预期尺寸/dev/ino/mode/size/mtime_ns/ctime_ns，最多65536项；源码/配置/网格变化要求重启，失败、删除、同尺寸恢复mtime和读取中变化均不复用。生产进入echo预检时只有已完整验过（含下述跨重启精确属性缓存）且_ready_stamp仍完全一致的capture可跳过重复validate_dataset子进程；消费结果时再次核对全部依赖，缺少证明仍跑原检查。IQ数值/SHA和最终发布验收不缓存、不删除。8段365帧同机小样：原串行10.86s、新4路首次4.37s、同进程再次0.66s（约60%/94%减少），不是全批提速保证。真实资格复用、源码/依赖绑定、损坏/变更/尺寸/PID/删除拒绝、线程顺序与取消、无证明回退全部通过。未启动新City10/全批；用户原shell续跑。
+
+- 当前流水线（2026-12-09用户确认仅混合IQ）：保留航迹、RGB采集与混合复数IQ，取消数据构建入口后续RD/AE/四维谱及谱图生成。进度为1/4规划与试渲染、2/4采集完整性、3/4混合IQ、4/4发布；完整性验收仍保留规划与IQ物理检查，不能误删其中用于验收的FFT。发布只替换data、同步echo_config和800/200划分，不依赖HDF5/谱图，不改历史雷达谱；BS_echo独立入口保持。用户已启动的新speed5批次经SIGINT正常停止，64份原始通过资格与RGB保留，混合IQ尚未完成。独占迁移reports/iq_only_pipeline_upgrade更新未来协调器/发布器源身份，原计划、配置、资格、RGB来源不改；不兼容的未完成搜索游标留证。临时检查包括真实RGB/复数IQ读取及缺失拒绝、实际协调器流程（阶段worker桩）、1000条轻量事务夹具的发布/恢复及历史谱不变；不等于全批实采/IQ已验收。由用户原build_dataset.sh续跑，未自动启动新任务。
+
+- 2026-12-09用户最新要求双方速度模长固定5m/s、取消接近阶段、帧数不减少：新增expert_follow_policy.trajectory_mode=synchronized_fixed_speed_track_v1，兼容读取无此字段的旧expert跟随合同。物理dt=1s，每一步观察机与每个成员位移模长均5m（采集保留原float32位姿容差），不能只改最高速度或事后标签。观察机使用群中心的同一预定路线加固定下方偏移、固定俯仰/yaw；是脚本同步跟随，不能标为因果追赶控制器。第0帧即track，tracking_start_frame=0、navigation各计数/路程=0，禁止hold/静止动作；每段独立冻结30–60个完整跟随帧，不能截掉旧approach帧缩短段长。生成、plan验证、实际capture动作/元数据、无approach验收已同步；5–10m间距/水平队形及固定成员数、仰视、FPS30、64MHz/128点、RF门槛均不变。唯一shell/monitor默认新暂存replacement_fixed_speed5_30_60，保留原完整验收后覆盖正式data的事务；不混用旧RGB/IQ，不代启动全批。核查时旧fixed_counts暂存已不在原位且无运行构建进程，不能声称替用户正常终止了该任务或旧1000段已发布；正式data未改。临时测试：直线/转弯/混合×30/60帧精确5m步长，真实地图54帧规划与独立validate_plan通过，4.9m/s/错误phase/截短拒绝，采集格式float32位姿和动作校验通过；旧正式clear_approach_v4计划仍按旧合同通过。新渲染、RF选站及全批通过率尚未实测。
+
+- 2026-12-09生产续跑核验：用户要求避免每次重启全量读取RGB。普通production续跑允许复用reports下各episode/resume_checks中的qualification、plan、capture记录，首次必须完整校验成功才能落盘；绑定真实路径/文件清单/dev/ino/mode/size/mtime_ns/ctime_ns、凭证/配置、源码/网格及历史迁移证据。缺失、变化、失败或校验中写入不复用；同尺寸且恢复mtime仍由ctime检出。历史capture_sources与现源码不符的资格继续原完整迁移验证；IQ数值/SHA从不使用此缓存。prepare_production_run不再无条件重写相同capture凭证，避免自行使缓存失效。最终publication调用默认完整production_contract，并独立逐文件读RGB/IQ、解码/数值/SHA验收；续跑快检不是发布验收。此前“只允许进程内缓存、重启后全部完整复验”约定在普通生产plan/capture范围被本条替代。修改时原启动复核进程已退出，1000段采集及12段已完成IQ保留；reports/production_resume_upgrade仅迁移生产未来源码身份，原planning凭证/marker、数据和权重均不改。 恢复凭证进一步修复：不要通过Builder.receipt_inputs(capture)选择/验证下游IQ；使用已认证合同中的计划/RF绑定和当前小文件SHA，生产入口与恢复前分别核对冻结主配置，IQ来源验证仍留在echo阶段。真实1000段restore为3.91s且零子进程；reports/receipt_restore_upgrade保留原协调器及生产marker/status，已有RGB/IQ不改。
+
+- 2026-12-08边界采样修正：用户授权优化994/1000处6段反复拒绝；已核实6段全部UAV18/8成员，检查时237条归档拒绝均含insufficient_local_boundary_support，不能当作真实对比度不足。正常SIGINT停止本批协调器后，在launch_guard+idle_workspace独占下迁移reports/boundary_sampling_upgrade。新measurement_version=external_silhouette_support_v2：只在选择覆盖率边界时填充封闭孔洞，80%覆盖率作用于外轮廓；原始实例掩码、像素数、bbox、背景排除带、所有可测原边界（含内部边缘）的对比度与曝光公式保留。新增外轮廓有效样本最少8像素及计数一致性检查；all_boundary_coverage保留原全边界覆盖率。policy仍是原阈值schema v1，测量算法修订单独记录，不能称为旧公式完全等价。994段保持原测量版本/源SHA/资格/数据，显式精确迁移仅准许复用这些旧凭证，新采集使用v2；不伪造对历史分割掩码的重测。已有分割图未落盘，真实6段通过率需要用户续跑确认，离线镂空轮廓、36例实心轮廓一致性、低对比度/过暗/过曝/像素不足/未知背景拒绝及凭证篡改测试通过。当前任务interrupted，原shell续跑；不更改资产配额/队形/几何遮挡/FPS/RF。
+
+- 场景退出等待修复（2026-12-08）：fixed_counts在994/1000时因gpu3 stop_managed在SIGTERM后2s、SIGKILL后2s窗口内未观测到退出而停止，后续finally再次清理成功。只能认定退出延迟超过旧窗口，不能据此断言GPU驱动故障。owned_scene改为TERM最多5s、KILL后最多15s，仍小于worker的30s清理命令超时；KILL等待每2s报告PID/state/start_ticks，最终仍存活则明确报错且不得标记stopped。启动身份、UID/PGID/argv/start_ticks验证保持。通过延迟TERM、延迟KILL、永不退出、PID复用、wrapper→engine exec及真实自有bash清理测试。当前任务已退出，994资格/数据保留；reports/scene_shutdown_wait_upgrade独占留证迁移未来owned_scene源码身份。另核对并清理原gpu5残留PID3224443/start_ticks820795864，未动其他用户进程。用户原shell续跑剩余6段（24/300/304/444/724/864）；不得将994段规划试渲染通过描述为全流程1000段完成。
+
+- 2026-12-08采集优化：group_visibility的RGB分割掩码改为无损uint32打包颜色比较，原输入校验、未知标签占用、每目标像素/框/质量公式和门槛保持。run_batch预检仍完整validate_plan一次；把计划SHA、源代码/配置SHA、原网格身份和tracking_start_frame通过Linux sealed memfd仅传给该采集子进程，collect_group核对父PID、计划路径/字节、依赖及全部seals后复用。无FD的独立采集仍完整验证；不接受磁盘完成标记跳过验证，不生成持久验证缓存。源码变更前正常停止364段通过的fixed_counts任务，reports/capture_optimization_upgrade保留原源码/输入/资格并显式迁移未来身份，render_planning按该精确迁移兼容旧资格而不重写旧来源。5个未完成活动搜索文件保留到迁移目录，原场景与种子不变；已通过计划/图像不重做。36例精确质量诊断、密封/计划/来源/父PID篡改拒绝、真实preflight→继承FD→collector入口测试通过（未调用RPC）；整段实采提速尚未测量。显存>20GiB、FPS30、常驻规划保持，任务停在interrupted，由用户原shell续跑。
+
+- 2026-12-08常驻规划与只读地图缓存：Worker默认persistent_planning=True，唯一build_dataset.sh无需新增参数；每个Worker以独立环境启动一个串行planning_service，跨episode/重试复用距离场（最多2个）、地面三角形/KD树及现有64项完整网格缓存。只缓存静态资源，原group_planner.main每次新建参数/RNG/站表/搜索；不调整种子、门槛、队形、RF或渲染逻辑。源码/静态配置内容与地图/网格文件身份在请求前后核对，变化退出78；超时/中断回收自有服务，主协调器死亡时服务自停，阶段结束关闭。--no-persistent-planning保留冷启动入口；stage_timing增加真实服务PID、service_execution_seconds和planning_cache计数。修改前正常停止fixed_counts任务并独占留证，reports/persistent_planning_upgrade已显式迁移实现身份；5份通过资格、全部既有计划/配置/数据保持，未完成搜索不跨源码恢复（本次无需移动活动游标）。真实CPU完整成功规划与冷启动除计时字段外一致，站表及配置刷新一致；失败后同PID重试、源漂移拒绝、超时、中断、主进程死亡回收均通过。单案例失败冷3.087s、常驻首3.106s、热0.050/0.101s；成功冷4.119s、常驻首5.215s、热0.958s；不是整批吞吐或渲染提速测量。当前任务interrupted，用户原shell续跑，未代启动全批或City10。
+
+- 2026-12-08场景启动/清理修复：不能用argv是否含City_10判定归属，原始包SHA校验期间进程仍是bash assets/original_city10/launch。owned_scene精确匹配记录的env/bash启动链或对应引擎完整参数，PID/进程组/uid/settings仍验证；launch_city10新记录增加start_ticks/owner_uid，旧记录保留创建时间兼容。停止时允许同一start_ticks的已认证wrapper→engine exec，SIGKILL后仍存活必须报错，不得标记stopped。已核对并清理旧replacement_30_60 gpu1的42121，以及新批次gpu2/gpu3的42122/42123三个残留进程；不接管外部端口。该次修复时新批次停止并保留5份计划（后续状态见常驻规划条款）；reports/scene_startup_identity_fix显式更新当前任务source身份，用户原shell续跑。临时真实bash启动阶段清理、exec竞态、PID复用/身份变化拒绝及未退出拒绝测试通过；未启动新City10。
+
+- 2026-12-08最新成员数要求：每种队形固定数量，同时覆盖5–10架；采用line6/v7/ring8/grid9/cross5/diamond8/double_column10。group_size_policy=fixed_per_formation_v2，formation_member_count_choices每项必须只有一个数；新配额版本balanced_fixed_formation_cells_v2按队形取固定数，重采样保持资产/队形/人数配额，旧v1可只读兼容。用户明确整批1000段重新生成，不能复用旧983段可变人数航迹。唯一shell与monitor默认新暂存目录replacement_fixed_counts_30_60，全部RGB/光心IQ/矩形窗谱验收后按原事务覆盖正式data；本轮仅改代码及离线验证，不代用户启动采集。原replacement_30_60已停止，原配置/凭证/数据保持，修改前源码快照与SHA保存在其reports/fixed_counts_restart；不把旧marker改成新数量合同。5–10m间距、水平编队、仰视、30–60帧、64MHz/128点和验收门槛不改。人数覆盖不等于每种人数等量：8架占环形及菱形两个队形配额。
+
+- 2026-12-08已修复render-qualified规划的中断恢复入口：现有数据缺少phase_state时，先只读核对render_candidate_owner的原计划SHA、capture_owned输出、metadata.plan_file及完整planner_metadata；已通过但丢失/篡改资格凭证、来源不明或已有IQ的目录仍拒绝自动恢复。完整未提交采集只运行原验证并写真实凭证；不完整自有采集按原archive_partial留证后沿原计划重采；明确render_quality_rejection进入原reject/redraw事务。已有有效render资格但阶段凭证未写完可补交阶段凭证。第16/17/22/24/80/676段原件保留，用户下次原shell启动自动恢复；977段通过数据与历史来源不改。当前任务已安全停止，源码身份在reports/candidate_recovery_upgrade独占事务迁移；未启动真实采集。恢复完整历史采集的资格记录明确当前source哈希是验证实现，不能伪称重建了原采集source哈希。
+
+- 最新显存及FPS要求（2026-12-08）：空闲显存严格>20GiB，四个shell及共享调度统一默认20，边界20GiB不通过；利用率不限、卡数auto及项目锁保持。build_dataset.sh默认传入--render-max-fps 30，原参数贯穿规划试渲染/正式采集，由Collector对复用场景执行t.MaxFPS 30；物理帧间隔仍1s。显式命令行可覆盖。此项覆盖此前40GiB和120FPS约定；只改调度/入口，不改冻结Python采集源码或历史产物，已运行任务需正常退出后重启生效。
+
+- 最新资源要求（2026-12-08，覆盖此前80%阈值）：用户明确取消GPU利用率限制。全部四个.sh设置CGT_GPU_MAX_UTIL=none；共享调度默认max_util=None，100%利用率也不因此排除。保留空闲显存、CUDA可见范围和UUID项目锁，卡数auto；显式--gpu-max-util数值可重新启用筛选。正在等待的旧进程不热更新，用户退出等待并重启原入口生效。
+
+- 2026-12-08用户明确删除code全部Hann窗逻辑：包括FFT导出、规划参考/CPU及CUDA距离剖面、旧检测参考与提案评分、融合参数、H2/H2.5双窗实验及报告分支，统一矩形窗；历史源码/配置/结果证据不得改标为新数学实现。已正常停止replacement_30_60；966段验收保留。未来源码身份通过reports/rectangular_only_code_upgrade显式迁移；未完成搜索不跨源码复用游标，源IQ合成公式/随机噪声及原图不改写。主频谱矩形窗与旧矩形实现逐元素一致。
+
+- 2026-12-08用户要求所有项目.sh默认利用率低于80%启动、不固定卡数。四个入口显式设置CGT_GPU_MAX_UTIL=80，统一调度使用全部满足显存/可见性/项目锁条件的设备，至少1张；视觉训练续跑不再自动固定旧GPU/卡数。明确命令行资源选项仍可覆盖，CPU任务不等待GPU，运行中任务不热切卡。历史显式数据修复合同的身份保护仍按原合同处理。
+
+- 场景租约检查必须在对应worker的CGT_WORKER_ID/CGT_DATASET_ROOT环境下执行。协调器是多线程，不可直接调用依赖环境的OwnedScene或临时改os.environ。retained_scene_after_rejection使用隔离子进程，真实归属错误仍停止；2026-12-08的42110/42124端口误读通过reports/worker_scene_context_fix显式迁移，保留901段验收。
+
+- 2026-12-08用户要求以后不加Hann。新默认流程只生成/验收/发布Rectangular谱，五阶段进度；日常多模态查询与训练默认矩形窗，历史实验入口随后按用户要求删除，既有结果文件保留。replacement_30_60在停止与独占锁下通过reports/rectangular_only_upgrade显式迁移未来执行源码身份，900段原验收与所有数据/配置SHA保持；不可无审计改标历史来源。
+
+- 2026-12-07 用户要求将新构造改为水平编队、观察机仰视，带宽翻倍，并明确仍用128个频率采样点。本次修改代码与离线验证，不代用户启动1000段采集。用户随后明确要求覆盖模式：build_dataset.sh默认在results/joint_processing/dataset_construction/replacement_30_60暂存生成，1000段实际RGB、光心IQ及Rectangular谱全部验收后，事务替换正式data、矩形窗谱及新数据输入划分；完成后删除旧数据临时回退副本，不保留archive。新默认七类水平队形：line/v/ring/grid/cross/diamond/double_column；5–10成员，5–10m最小中心间距，每帧几何中心同高。旧十类模板仅用于读取历史冻结版本。
+- 新仰视合同 below_group_fixed_pitch_v1：每段固定正俯仰15–30度、roll=0，观察机光心始终低于全部成员至少2m；全保存帧群中心仰角10–40度，沿用4D位姿动作及expert_follow_v1。用户最新指定总长30–60帧/段，连续合格跟随调整为20–30帧；帧间物理时间仍1s。该要求覆盖旧60–120帧/跟随40–60帧默认值，中间提出的30–80未启用。旧replacement任务已安全停止，92段通过产物和原冻结配置保留，不伪改旧证书或跨配置复用其搜索游标；原shell和--monitor/--status默认指向新30–60暂存任务。全帧视野、无遮挡、模型/地图净空和真实渲染质量门槛保持。
+- 新RF默认64MHz、IQ=[40,128,16,16]，距离间隔2.342128578125m，无模糊距离299.792458m。新基站群中心距离采样50–250m，并独立检查群成员及观察机整个CPI不越界。现有32MHz数据继续按自己的元数据解释，数值RF内核不改。处理使用真实code/BS_echo，仅生成并校验Rectangular的RD/AE/joint。
+- 用户再次明确“直接覆盖数据集”：默认命令自动携带--overwrite，最终写回项目data及矩形窗BS_echo谱；replacement_30_60仅是完整验收前的临时工作区，不能描述为第二套正式数据。--status明确输出overwrite=true、data_root和覆盖政策。清理旧replacement（92段通过产物）的尝试被自动审批拒绝，原因是覆盖data并未明确授权删除这批恢复数据；已选择保留该目录的低风险方案，不能绕过拒绝删除。此保留不影响完整新版对原data的事务替换。
+- 终端展示层为根目录progress_display.py，由唯一build_dataset.sh调用；不能为改进度显示而改动运行中scripts冻结身份。统一进度只统计验收通过，失败/重试分列，完整事件保留console.log；--monitor只读，不控制生成进程。worker阶段可在初始化时为null/空串，显示为准备；异常按本次resumed_unix与前台启动时间筛选，协调器错误优先，历史失败计数不冒充新异常。普通显示故障降级为日志输出，不停止健康生成任务；用户停止信号仍转发。
+- 水平队形恢复摘要必须保留formation_geometry_version，避免七类键被按旧十类校验；旧十类摘要兼容保留。2026-12-07 replacement因该错误的协调器源码修复已有独占锁下显式旧/新SHA迁移证据（reports/build_000001_1000/source_repairs/horizontal_formation_resume），不能把旧证据改标为新来源。4个现有计划保留；第3段已耗尽第0代只按原规则推进第1代，旧checkpoint不跨源码续用。
+- 原始黑色场景依赖assets/original_city10/launch为真实文件：直接调用OurVLN中的原始City10程序并核验二进制/唯一原始pak的SHA，独立-userdir由launch_city10提供，不修改共享程序、不创建软链接。build_dataset.sh在GPU分配前预检依赖；该入口是生产依赖，不可再当作废弃资产删除。已有replacement的Python源码/配置仍冻结；修复启动入口不伪造或重置旧检查点。
+- 场景归属校验必须核对配置中的真实scene_script路径与本worker settings/port/PID身份，不能要求启动包装文件名含City_10。场景初始化/归属故障用退出码78向上传递并停止整批，不能继续逐episode刷失败。2026-12-07该修复已在停止任务、独占锁下显式迁移replacement源码身份，证据在source_repairs/scene_ownership_runtime；336份现有计划和17份配置SHA不变，只有3个未完成搜索保留旧游标原件后按同场景/种子重新搜索，不能跨源码复用旧检查点。修复不代表已有RGB通过验收。
+- 完整网格依赖清单位于configs/visibility_mesh_sources.json，绑定20种原始vertex-map SHA与资产SHA。删除的旧selection_manifest不伪造恢复；历史可见性合同仅在原始顶点/资产/参考中心/派生包络全部一致时通过显式目录身份兼容校验。新计划使用新清单的真实SHA。
+
+- 用户2026-11-30要求全部项目.sh按GPU利用率自动选择设备与数量。build_dataset.sh经code/runtime_resources.py调度，GPU任务默认3次采样最大利用率<80%（用户2026-12-07最新要求，覆盖此前50%）、空闲显存≥24GiB，使用全部合格卡，支持手动数量/卡与仅预览，持有项目GPU锁至子任务回收完成。共享调度器所有GPU入口采用同一80%默认；显式--gpu-max-util或CGT_GPU_MAX_UTIL仍可覆盖。只读校验、监控和纯CPU阶段不申请GPU。用户2026-12-08明确要求不固定GPU数量：普通隔离构建每次启动使用全部合格卡，不再锁定续跑的原卡/原数量；没有合格卡才等待。runtime_schedule.py在任务停止及独占锁下调整未来任务亲和，已通过产物及历史实际设备记录不改；原卡仍合格的搜索保留游标，必须换卡的未完成搜索留存原游标/报告后按原冻结场景和种子重新搜索。运行中不热切卡，历史显式重建/修复合同仍保留原GPU约束。旧固定0–5启动约定由此项覆盖；不新增实际采集任务。
 
 - 用户2026-11-30将echo_processing改为仅RD/AE数值谱与1×2合图，无检测或后验评价。构建器后处理已同步为谱导出和完整性核验；规划自身仍使用的原FFT参考数学函数迁入本目录observer_fft_reference.py和observer_fft_evaluation.py，原参考processing配置迁至configs/observer_fft_reference.json。observer_detectability.py仅更新导入/配置/来源路径，旧数据来源记录不改写，三份RF数值核心保持。此前“7个RF模块整文件SHA不变”的历史说明不覆盖此次有真实新来源身份的依赖迁移。
 
 - 用户2026-11-30要求取消源码目录下的软链接，直接使用真实位置。该目录及其子目录现无软链接，不能重新创建data/plans/reports/logs/runtime/previews/batches等兼容链接。正式数据是项目根`data/`，正式计划是`data/plans/`，运行产物在`results/joint_processing/dataset_construction/`，新批次在显式独立真实目录。`runtime_layout.directory()`构造真实路径，历史来源字符串保持原字节，仅在读取时解释。删除链接不授权删除、移动或重写其原目标数据。
 
-- 用户2026-11-30要求把数据构建的多个.sh合成一个，多卡并行，前序数据完整且存在才进入后序，并删除无用代码。现统一入口为`build_dataset.sh`，不带生成目录只读校验当前光心数据，`--output-root`在独立工作区执行全流程，支持原命令续跑。四个独立shell薄包装已删除。旧34段检测修复专项的任务输入与状态已不存在，其三个无外部调用且无运行进程的独立控制器已清理；下述旧专项记录不再要求保留这些过期入口。生产RF数值源码、正式data和仍被总流程调用的Python模块保留。
+- 用户2026-11-30要求把数据构建的多个.sh合成一个，多卡并行，前序数据完整且存在才进入后序，并删除无用代码。现统一入口为`build_dataset.sh`，无参数按用户新授权完整生成并覆盖；`--validate`只读校验当前数据，`--status`查询默认替换任务，显式`--output-root`仍仅独立生成，附加`--overwrite`才发布。支持原命令续跑；配置不一致拒绝混用。四个独立shell薄包装已删除。旧34段检测修复专项的任务输入与状态已不存在，其三个无外部调用且无运行进程的独立控制器已清理；下述旧专项记录不再要求保留这些过期入口。生产RF数值源码、正式data和仍被总流程调用的Python模块保留。
 
 - 用户2026-11-30确认沿用现有1,000段规格，复用全部RGB、实际轨迹和采集标签，仅将观察机混合IQ的散射参考点设为已有相机光心。已通过来源与内容核验的850段光心回波可以复用，其余150段补齐。此次授权覆盖全部1,000段，包括原TEST部分的数据生成，模型训练与评价另按明确请求执行。生成使用原RF数值函数和原信号、噪声种子，保留机体导航与相机安装外参。完整验收后，`data/`直接保存这一版数据集的内容，旧实验输入和缓存迁至`results/workspace_inputs/`并同步活动入口。新任务状态位于`results/dataset_construction/co_center_32mhz_20261130/`。
 
 - 用户2026-11-26明确授权并确认重生成全部34组有误检或漏检的航迹，直到固定DINOv3最佳权重、confidence=0.45与几何互斥规则的全部新帧均FP=FN=0。白名单及身份固定在 `batches/dinov3_error_repair/request.json`，原1000组来源在 `original_inventory.json`。使用 `scripts/repair_detector_failures.py` 闭环及 `scripts/detector_repair_generation.py` 单候选入口，GPU1、独立候选目录和端口；每代保留失败证据，质量失败换代重规划，基础设施失败恢复同一候选。沿用旧v4运动、机型/人数/编队/family/几何分箱，增加真实背景对比度检查；通过检测后生成并验证新混合IQ和FFT。全部34组通过后，以可回滚事务仅替换白名单对应正式数据/计划/站表/FFT，另外966组保护。原检测器训练清单和历史指标留作原评估来源，新数据标明 `detector_conditioned_curation`，刷新当前数据库存并显式记录旧派生缓存的绑定失效。本条覆盖下述2026-11-22的“不生成数据”和禁止重采约定，仅限本次34组。
 
-- 2026-11-22的专家长跟随与规划期试渲染资格验收代码已完成。通用新默认expert_follow_v1：观察机速度上限3/群2.5、1s、4D位姿动作（固定roll/pitch）、显式goal距离带与因果纠偏、40–60帧连续合格跟随、总长60–120。本次34组修复按旧v4冻结记录生成。
+- 2026-11-22的专家长跟随与规划期试渲染资格验收代码已完成。通用新默认expert_follow_v1：观察机速度上限3/群2.5、1s、4D位姿动作（固定roll及每段pitch；新仰视合同允许非零固定pitch）、显式goal距离带与因果纠偏、40–60帧连续合格跟随、总长60–120。本次34组修复按旧v4冻结记录生成。
 - 新显式 --render-qualified-planning 只允许新 --planning-root + --phase plan + CUDA且一卡一worker，mode=isolated_render_qualified_planning；该模式未来运行时包含真正RGB+实例分割试渲染。通过全帧实际质量验收才算planned，通过RGB直接用于后续生产；旧marker不能改写为新mode，旧complete数据不得被领养。普通RPC/OOM不作为质量重抽。
 - 新对比度政策是未实测校准的工程初值，必须保留calibrated:false。只在内存使用实例分割，不保存depth/seg图，不修改共享场景/原始资产，不对旧RGB做后处理。仅可离线合成、mock和现有数据只读回归；测试文件使用/tmp，不新增repo测试目录。
 
@@ -83,7 +151,7 @@
 
 - 现行新规划仅支持一个固定自发自收基站，配置不再提供station_handover；位置和朝向整组固定。已冻结的旧单站/多站数据保留其读取与来源校验，分段选站生成逻辑已删除。新站高度为其当地真实地面以上 10m；NED XY 映射到 planner [x,-y] 查地面，z_NED=ground_z_NED-10。只搜索 XY 和合法固定朝向；不可独立扰动 Z、抬高到群中心上方或逐帧移动站点。
 - 地面合法性与雷达建筑传播遮挡不同：按用户设定不模拟建筑遮挡对雷达传播的影响。缺失/歧义地面候选拒绝；新认证站在复用与采集前重新核对地面。旧未标记冻结站不自动追加合规认证。
-- 新默认 IQ=[40,128,16,16]，带宽 32MHz，载频 4.9GHz，PRI 0.0025s。无模糊距离 599.584916m，严格小于上限；名义距离分辨率 4.684257m。
+- 新默认 IQ=[40,128,16,16]，带宽 64MHz，载频 4.9GHz，PRI 0.0025s。无模糊距离 299.792458m，严格小于上限；名义距离分辨率 2.342129m。历史32MHz数据保持各自原参数。
 - 新组只要求数据前5帧（frame_idx=0..4，含导航阶段）满足 2≤有效距离峰数<成员数；range_separation.validation_frame_limit=5。第6帧起不因谱峰数量/峰谷验收失败拒绝，但照常生成实际IQ，标签不得冒称通过。旧配置无该字段时仍全帧验收；旧冻结计划/IQ不能被新默认重解释。全程RF物理范围、世界速度、地图、避障和相机约束均保留。允许多个成员共同支持一个混合峰，不要求一峰一成员。原支持半径为1个原生距离单元，保留不放宽。峰距 ≥1.5 距离单元（约 7.026m）、谷深相对于较弱峰 ≥1dB，并通过原噪声/峰高门槛。不要求每架目标独立分辨，不用角度/速度峰替代距离双峰、不补齐目标数。
 - 现有噪声按每帧总信号功率归一到 10dB；无模糊距离不等于已标定的真实硬件探测距离。
 - 默认先求解完整、合法的实际飞行路线，再固定路线搜索连续XY/合法朝向的地面AGL10固定站；站点变化不重算飞行路线的地图约束。不用预设站点池，不套用无人机100m边界内缩。完整导航、跟踪及观察机整个CPI用于选址；不得使用首帧即近距离跟踪的替代路线。v22保留原两套提案：每条route固定search seed交替选择40m起始采样半径的广域L2联合几何排序与10m起始采样半径的FFT窗函数/检测步骤排序；原seed反馈及串行local微扰保持。路线位置/速度/全CPI上下文复用，精确XYZ+heading软评分缓存最多2048站，不改数值或排序。v21全盘统一排序、额外基站heading优化与local wave已撤回，不得称为已部署功能。几何评分不是接受证明；原前5帧群谱及含噪门槛、观察机全帧正式IQ-only FFT验收不变。
@@ -104,9 +172,9 @@
 ## 执行与验证
 
 - 构建采用全批规划→全批采集→全批回波，支持单阶段。CPU兼容模式仍可用；本次新批次使用CUDA规划谱筛、GPU0–5采集和CUDA回波，三个阶段各六卡。地图与地面等CPU部分单独说明，设备与后端需记录。
-- CUDA规划每原GPU UUID可配置1–2个独立Worker/CPU进程，参数`--planning-workers-per-gpu`默认1、上限2；部署2之前必须同输入吞吐实测有收益。两个副本共享该UUID唯一Queue，配置/状态/输出目录和child/CUDA上下文各自独立，不跨卡迁移冻结episode。claim、release后重排、轮次恢复、停机逐child回收及阶段屏障保留；采集每卡1worker；echo默认每卡1个独立常驻进程，用户2026-11-17已授权流水线优化及1/2进程对照，支持echo-workers-per-gpu=1|2；本机六卡共享机械盘实测2没有稳定收益，默认保持1，不能直接用多线程并发进入修改全局模块函数的RF上下文。CPU模式仍按原worker数量参数执行。不得仅凭CPU/GPU利用率声称吞吐提速。
+- CUDA普通规划使用公共任务队列：无活动搜索游标的新任务/新场景重试可由任意合格GPU领取，在独占episode claim内记录真实compute_affinity；未完成的原计划/采集或活动checkpoint/路线历史仍绑定原物理GPU恢复，不伪改断点设备。所有选中worker在队列仍有未完成任务时保留，完成自身任务后可继续取活；默认每卡1worker，render-qualified模式严格每卡1worker，场景/端口/配置各自隔离。显式rebuild及echo保留原冻结GPU队列。claim、release后重排、失败重试计数、停机回收及阶段全验收均保留。普通非渲染CUDA规划允许planning-workers-per-gpu=1|2，但不能未经同输入吞吐实测改默认。echo-workers-per-gpu=1|2保持默认1；不得并发进入修改全局RF上下文的线程。CPU模式保留原参数。
 - 必须检查已有任务和归属，不重复启场景，不影响其他用户任务。六路 worker 的端口/运行路径通过 runtime_paths 和 CGT_WORKER_ID 隔离；只停止身份匹配的自有进程。
-- 保留 logs 各 worker 的 owned_sim.json、reusable_scene.json 和锁文件，它们是进程归属输入。失败/退出按已有租约机制停止自有场景。
+- 保留 logs 各 worker 的 owned_sim.json、reusable_scene.json 和锁文件，它们是进程归属输入。2026-12-08场景复用优化：仅明确render_quality_rejection、cleanup完整且无剩余对象、真实CGT对象列表为空、场景暂停、RPC及配置/进程/端口归属均通过时，保留场景并将失败metadata SHA绑定到租约；候选仍失败并按原规则重抽。调度器只消费此绑定，不无条件关闭健康场景。超时、普通异常、清理不完整、中断或身份问题仍清理/停止；下一次采集继续原reset、全位姿/分割ID设置和全部预热，FPS及质量门槛不变。
 - 采集保留原暂停位姿与回读核查。新v4默认paired仅RGB+Segmentation一次RPC，暖机Segmentation→RGB三轮，不请求深度；历史合同保留Depth单独RPC及Segmentation→RGB→Depth暖机，ClockSpeed=1、render_ticks=3。用户2026-11-17授权修复RPC阻塞：已按两组完整30/60/120/30对照选择render_max_fps=120（显式参数1–120），物理帧间隔/动作/全帧验收保持；metadata保存同步RPC时延统计。不得照搬Worldmodel的unpause取图而破坏三模态同时间戳。全部计划通过后的采集源码升级使用显式capture-runtime-baseline事务，仅允许collect_group/run_batch/build_dataset_parallel三文件，保留计划与既有通过采集，旧源码/状态留证。三模态同 RPC 的驱动故障没有证实修复，不能擅自启用。
 - 新v4只保存RGB和规定标签/计划图，不保存深度或分割图；旧数据度量深度保留。不得新增MP4或逐帧深度预览。分割优化必须保持实例像素数和 bbox 完全一致。
 - 优先小范围必要回归，离线合成、真实地图计算、仿真采集与硬件射频验证分别说明。计时必须包含失败/超时，分开报告几何规划、选址、初始化；不能拿局部函数收益当全流程提速。

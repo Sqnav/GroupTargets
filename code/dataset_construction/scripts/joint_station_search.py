@@ -819,7 +819,7 @@ def _detector_proposal_score(trajectory,config,radar,station,settings,*,context=
     """Window/stage-aware proposal heuristic, never a detection certificate.
 
     The production detector first selects RD local maxima, then angular peaks.
-    Its y array has Hann taper and z is rectangular. Nearest-member L2 does not
+    Both spatial axes use rectangular weighting. Nearest-member L2 does not
     express either stage. All physical/noisy-IQ/FFT gates remain authoritative.
     """
     if context is None:context=_detector_score_context(trajectory,config)
@@ -836,19 +836,14 @@ def _detector_proposal_score(trajectory,config,radar,station,settings,*,context=
     delta_r=np.abs(gr-orr[:,None]);delta_fd=np.abs((gfd-ofd[:,None]+prf/2)%prf-prf/2)
     a=math.radians(station['heading_deg']);basis=np.array([[math.cos(a),-math.sin(a),0.],[math.sin(a),math.cos(a),0.],[0.,0.,-1.]])
     gl=gu@basis;ol=ou@basis;du=(gl[:,:,1:]-ol[:,None,1:]+1.)%2.-1.
-    ny,nz=config['iq_shape'][2:];rd=np.maximum(delta_r/(2*dr),delta_fd/(2*df))
-    spatial=np.maximum(np.abs(du[:,:,0])/(4/ny),np.abs(du[:,:,1])/(2/nz))
-    def hann_response(x):
-        # Magnitude envelope of the normalized continuous Hann transform.
-        # Used as a soft leakage proxy; native finite-IQ FFT is still the test.
-        near=np.isclose(np.abs(x),1.,rtol=0.,atol=1e-9)
-        return np.abs(np.divide(np.sinc(x),1-x*x,out=np.full_like(x,.5),where=~near))
-    rd_leak=hann_response(delta_r/dr)*hann_response(delta_fd/df)
+    ny,nz=config['iq_shape'][2:];rd=np.maximum(delta_r/dr,delta_fd/df)
+    spatial=np.maximum(np.abs(du[:,:,0])/(2/ny),np.abs(du[:,:,1])/(2/nz))
+    rd_leak=np.abs(np.sinc(delta_r/dr))*np.abs(np.sinc(delta_fd/df))
     relative_amplitude=(orr[:,None]/gr)**2
     same_rd_amplitude_upper=np.sum(relative_amplitude*rd_leak,axis=1)
     allowed=10**(settings['processing_options']['angle_peak_drop_db']/20.)
     relative_visibility=np.minimum(1.,allowed/np.maximum(same_rd_amplitude_upper,1e-12))
-    angular_leak=hann_response(ny*du[:,:,0]/2)*np.abs(np.sinc(nz*du[:,:,1]/2))
+    angular_leak=np.abs(np.sinc(ny*du[:,:,0]/2))*np.abs(np.sinc(nz*du[:,:,1]/2))
     interfering=relative_amplitude*rd_leak*angular_leak
     # Interference-weighted angular displacement converted through the actual
     # direction-cosine Jacobian. This is an uncalibrated bias proxy, not variance.
@@ -863,7 +858,7 @@ def _detector_proposal_score(trajectory,config,radar,station,settings,*,context=
     support=.5+.5*(1-math.exp(-(span/(1.5*dr))**2))
     score=float(np.log1p(frame[worst])*support)
     result=dict(joint_proposal_score=score,proposal_group_range_span_m=span,
-        proposal_score_kind='RD_then_visible_HannY_rectZ_angle_soft_bias_v1',
+        proposal_score_kind='RD_then_visible_rectangular_angle_soft_bias_v2',
         proposal_min_detector_separation=float(frame[worst]),proposal_worst_frame=worst,
         proposal_worst_member=member,proposal_worst_dr_m=float(delta_r[worst,member]),
         proposal_worst_dfd_hz=float(delta_fd[worst,member]),proposal_worst_du_y=float(abs(du[worst,member,0])),

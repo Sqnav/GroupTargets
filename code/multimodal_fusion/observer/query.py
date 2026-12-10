@@ -11,6 +11,8 @@ from ..artifacts import atomic_npz
 
 SCHEMA='observer_conditioned_4d_query_v1'
 OPTICAL_SCHEMA='group_plus_observer_camera_optical_center_v1'
+PIPELINE_OPTICAL_SCHEMA='group_plus_observer_camera_optical_center_pipeline_v1'
+OPTICAL_SCHEMAS=frozenset((OPTICAL_SCHEMA,PIPELINE_OPTICAL_SCHEMA))
 OPTICAL_REFERENCE='reported camera optical center'
 
 
@@ -27,8 +29,21 @@ def validate_optical_center_reference(metadata,capture_frames,echo_frames,atol_m
         if len(indexed_rows)!=len(rows):raise ValueError('Duplicate optical reference frame index')
         return indexed_rows
     capture_frames=indexed(capture_frames);echo_frames=indexed(echo_frames)
-    if metadata.get('schema_version',metadata.get('schema'))!=OPTICAL_SCHEMA:
-        raise ValueError('Observer RF reference requires '+OPTICAL_SCHEMA)
+    schema=metadata.get('schema_version',metadata.get('schema'))
+    if schema not in OPTICAL_SCHEMAS:
+        raise ValueError(f'Observer RF reference schema {schema!r} is unsupported; expected '
+                         + ' or '.join(sorted(OPTICAL_SCHEMAS)))
+    if schema==PIPELINE_OPTICAL_SCHEMA:
+        # The dataset builder wraps the optical-center generator in a pipeline
+        # adapter. Its file schema differs, while the RF point is still the
+        # captured camera optical center, checked against every frame below.
+        adapter=metadata.get('observer_reference_adapter',{})
+        expected=dict(schema=PIPELINE_OPTICAL_SCHEMA,position_reference=OPTICAL_REFERENCE,
+                      capture_position_field='camera.camera_position_ned')
+        if not isinstance(adapter,dict) or any(adapter.get(k)!=v for k,v in expected.items()):
+            raise ValueError('Observer pipeline adapter must use the reported camera optical center')
+        if metadata.get('status')!='complete':
+            raise ValueError('Observer optical-center pipeline IQ is incomplete')
     declared=metadata.get('observer_reference',{})
     if declared.get('position_reference')!=OPTICAL_REFERENCE or declared.get('included_in_group') is not False:
         raise ValueError('Observer metadata must declare the camera optical center outside the group')
@@ -51,7 +66,7 @@ def validate_optical_center_reference(metadata,capture_frames,echo_frames,atol_m
             value=np.asarray(reference['body_position_ned_m'],float)
             if value.shape!=(3,) or not np.isfinite(value).all():raise ValueError('Invalid separate observer body position')
             body[str(fid)]=value.tolist()
-    return dict(schema=OPTICAL_SCHEMA,position_reference=OPTICAL_REFERENCE,validated_frames=len(errors),
+    return dict(schema=schema,position_reference=OPTICAL_REFERENCE,validated_frames=len(errors),
         maximum_position_error_m=max(errors,default=0.),tolerance_m=atol_m,
         reference_body_positions_ned_m=body,body_reference_used_for_query=False,
         role='source coordinate consistency only; not estimator input or independent navigation calibration')

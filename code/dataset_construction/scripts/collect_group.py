@@ -486,8 +486,14 @@ class Collector:
         return report
 
 def collect(args):
-    plan_path=require_batch_path(args.plan,'plans');plan=json.loads(plan_path.read_text())
-    start_frame=validate_plan(plan);frames=plan["frames"]
+    plan_path=require_batch_path(args.plan,'plans');raw=plan_path.read_bytes();plan=json.loads(raw)
+    receipt_fd=getattr(args,'validated_plan_fd',None)
+    if receipt_fd is None:
+        start_frame=validate_plan(plan)
+    else:
+        from plan_validation import consume_plan_receipt
+        start_frame=consume_plan_receipt(receipt_fd,plan_path,raw)
+    frames=plan["frames"]
     movement=motion_parameters(plan["metadata"])
     from plan_validation import is_clear_approach
     clear=is_clear_approach(plan['metadata'])
@@ -529,7 +535,7 @@ def collect(args):
         actual_action_definition="adjacent recorded poses; no velocity command or flight dynamics execution",
         navigation_step_m=movement["navigation_step_m"],tracking_step_m=movement["tracking_step_m"],
         target_step_m=movement["target_step_m"],frame_interval_s=movement["frame_interval_s"],fixed_step_tolerance_m=.02,
-        allow_stationary_actions=expert,tracking_start_frame=start_frame,frame_indexed=True,
+        allow_stationary_actions=(expert and movement.get('observer_step_policy')!='fixed_speed_norm'),tracking_start_frame=start_frame,frame_indexed=True,
         motion_unit="metres_per_frame",yaw_unit="degrees_per_frame",
         min_target_visible_pixels=4,min_target_bbox_size_px=2,fov_margin_px=8,
         planned_frame_count=len(frames),planned_transition_count=len(frames)-1,
@@ -576,6 +582,7 @@ def collect(args):
     if expert:
         meta['schema_version']='city10_group_expert_follow_v9_frame_png'
         for key in ('expert_follow_policy','expert_goal','expert_success','required_qualified_track_frames',
+                    'observer_view_policy','observer_fixed_pitch_deg','observer_attitude_policy',
                     'controller_initial_group_velocity_planner_m_s','expert_kind','controller_information',
                     'camera_orientation_body_wxyz','action_space','tracking_frame_count',
                     'camera_termination_distance_m','maximum_clear_camera_distance_m','training_phases',
@@ -583,7 +590,9 @@ def collect(args):
                     'min_target_visible_pixels','min_target_bbox_size_px','min_target_bbox_long_side_px',
                     'min_target_bbox_area_px','formation_spacing_bounds_m','formation_member_count_choices'):
             if key in plan['metadata']:meta[key]=plan['metadata'][key]
-        meta['expert_policy']='causal current/past-state constrained pose-following teacher; not flight dynamics'
+        meta['expert_policy']=('scripted synchronized fixed-speed track-only trajectory; not flight dynamics'
+            if movement.get('observer_step_policy')=='fixed_speed_norm'
+            else 'causal current/past-state constrained pose-following teacher; not flight dynamics')
     from group_visibility import render_quality_policy
     render_policy=render_quality_policy(plan['metadata'])
     if render_policy is not None and not render_policy['enabled']:
@@ -704,7 +713,7 @@ def collect(args):
                 row["action"]=dict(stage=phase,delta_body_m=(rotation(state["orientation_wxyz"]).T@delta).tolist(),
                     delta_yaw_deg=math.degrees(wrap(next_sample["observer_yaw_rad"]-math.radians(state["yaw_deg"]))),
                     target_position_ned=next_pos.tolist(),target_yaw_deg=math.degrees(next_sample["observer_yaw_rad"]),
-                    translation_step_m=(float(np.linalg.norm(delta)) if expert else
+                    translation_step_m=(float(np.linalg.norm(delta)) if expert and movement.get('observer_step_policy')!='fixed_speed_norm' else
                         movement["navigation_step_m"] if phase=="approach" else movement["tracking_step_m"]),transition_frames=1)
                 if expert:row['action']['action_space']='body_delta_xyz_yaw_deg'
                 if unoccluded:
@@ -773,6 +782,7 @@ def collect(args):
 
 if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--validated-plan-fd",type=int,help=argparse.SUPPRESS)
     parser.add_argument("--plan",required=True);parser.add_argument("--output",required=True)
     parser.add_argument("--port",type=int,default=42110);parser.add_argument("--max-frames",type=int,default=0)
     parser.add_argument("--render-ticks",type=int,default=3,help="Engine render updates per dataset observation; independent of movement step")

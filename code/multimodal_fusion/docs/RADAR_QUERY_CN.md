@@ -1,38 +1,38 @@
 # 视觉射线与四维联合雷达响应查询
 
-完整入口已扩展至自动 TRAIN OOF σ 准备与 B1/B2 联合定位训练，见 [JOINT_LOCALIZATION_CN.md](JOINT_LOCALIZATION_CN.md)。仅执行本页的证据流程时增加 `--queries-only`；`--visualize-only`、`--diagnostics-only` 仍保留各自独立作用。
+完整入口自动完成 TRAIN OOF σ 准备与 B1/B2 联合定位训练评估，然后停止，见 [JOINT_LOCALIZATION_CN.md](JOINT_LOCALIZATION_CN.md)。仅执行本页的证据流程时增加 `--queries-only`；`--visualize-only`、`--diagnostics-only` 仍保留各自独立作用。世界模型使用独立入口；H1/H2/H2.5 旧实验代码已移除。
 
 此模块实现确定性的雷达证据提取。冻结的视觉与群状态作为输入，不训练网络，不修正既有视觉深度，不选择“最亮候选”作为最终位置，也不改写视觉结果或雷达谱。
 
-现已接入输入协议验收、观察机条件化 CPI 查询、D2 五项诊断和 Phase E 共享证据表示，详见 [D2_AND_OBSERVER_CN.md](D2_AND_OBSERVER_CN.md) 与 [SHARED_EVIDENCE_CN.md](SHARED_EVIDENCE_CN.md)。默认顺序为输入协议 → D1 → 观察机与 D2 → Phase E → 少量可视化；已有 D1 时可使用 `--diagnostics-only`。
+现已接入输入协议验收、观察机条件化 CPI 查询、D2 五项诊断和 Phase E 共享证据表示，详见 [D2_AND_OBSERVER_CN.md](D2_AND_OBSERVER_CN.md) 与 [SHARED_EVIDENCE_CN.md](SHARED_EVIDENCE_CN.md)。`--queries-only` 的顺序为输入协议 → D1 → 观察机与 D2 → Phase E → 少量可视化；已有 D1 时可使用 `--diagnostics-only`。
 
 ## 启动
 
 ```bash
-bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh
+bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --queries-only
 ```
 
-默认先处理/校验所有已发布航迹的双窗查询，再抽样绘图：从候选航迹中等间隔选 5 段，每段取首、中、末 3 帧，双窗最多 30 张。查询使用 8 个 CPU 工作进程，绘图使用 4 个 CPU 工作进程；每个进程内部计算线程为 1，两个阶段分别显示总进度。重复运行会校验输入与输出 SHA，复用完整的查询数据与图片，补齐缺失或损坏的产物。绘图抽样范围不改变全量数值查询，也不会使绘图内容相同的已有图片失效。
+证据模式先处理/校验所有已发布航迹的矩形窗查询，再抽样绘图：从候选航迹中等间隔选 5 段，每段取首、中、末 3 帧，最多 15 张。查询使用 8 个 CPU 工作进程，绘图使用 4 个 CPU 工作进程；每个进程内部计算线程为 1，两个阶段分别显示总进度。重复运行会校验输入与输出 SHA，复用完整的查询数据与图片，补齐缺失或损坏的产物。绘图抽样范围不改变全量数值查询，也不会使绘图内容相同的已有图片失效。
 
 ```bash
-# 先检查一段航迹的前两帧；两个窗版本都处理
+# 先检查一段航迹的前两帧；使用矩形窗谱
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh \
-  --episode 1 --frame 0 --frame 1 --workers 2
+  --queries-only --episode 1 --frame 0 --frame 1 --workers 2
 
 # 只检查已有结果，不写文件，缺失或过期时返回非零退出码
-bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --check-only
+bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --queries-only --check-only
 
-# 只查询 Hann 版本，限制为前 10 段
-bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --window hann --count 10
+# 查询矩形窗版本，限制为前 10 段
+bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --queries-only --count 10
 
-# 只绘制已有查询结果，先试第一段的前两帧，两个窗版本均生成
+# 只绘制已有查询结果，先试第一段的前两帧
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh \
   --visualize-only --episode 1 --frame 0 --frame 1 --plot-workers 2
 
-# 默认固定抽样：5 段 × 每段 3 帧 × 2 种窗，最多 30 张
+# 默认固定抽样：5 段 × 每段 3 帧，最多 15 张
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --visualize-only
 
-# 更小的抽样：2 段 × 每段首末 2 帧 × 2 种窗，最多 8 张
+# 更小的抽样：2 段 × 每段首末 2 帧，最多 4 张
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh \
   --visualize-only --plot-episodes 2 --plot-frames 2
 
@@ -44,13 +44,13 @@ bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh \
 bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --no-diagnostics --no-visualizations
 ```
 
-通过 `MULTIMODAL_FUSION_PYTHON` 可指定 Python；默认复用具有 h5py、NumPy 和 tqdm 的 `/opt/anaconda3/bin/python`。此阶段以 HDF5 读取和局部统计为主，无需 GPU。严格 SHA 校验会读取整个 HDF5 文件，但不会将整个四维张量载入内存；计算只读取局部 range/Doppler slab。磁盘繁忙时可降低 `--workers`。
+证据阶段通过 `MULTIMODAL_EVIDENCE_PYTHON` 指定 Python，默认使用具有 h5py、NumPy 和 tqdm 的 `/opt/anaconda3/bin/python`；`MULTIMODAL_FUSION_PYTHON` 指定融合入口和训练解释器。此证据阶段以 HDF5 读取和局部统计为主，无需 GPU。严格 SHA 校验会读取整个 HDF5 文件，但不会将整个四维张量载入内存；计算只读取局部 range/Doppler slab。磁盘繁忙时可降低 `--workers`。
 
 ## 代码划分
 
 | 文件 | 职责 |
 | --- | --- |
-| `run_queries.sh` | 唯一 shell 入口和 CPU 资源设置 |
+| `run_queries.sh` | 融合定位 shell 入口；`--queries-only` 选择 CPU 证据阶段 |
 | `configs/queries.json` | 深度偏移、局部窗口、背景窗口与有效性策略 |
 | `scripts/v2g.py` | 校验并连接三个公开视觉模块，按 detection UID 读取成员身份、定位、历史速度、LOMO 与关系上下文 |
 | `scripts/geometry.py` | 射线深度候选、基站几何、径向速度及 Doppler 假设 |
@@ -58,6 +58,7 @@ bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --no-diagnost
 | `scripts/query_radar.py` | 调度、输出、断点复用、总进度和完成校验 |
 | `plotting/__main__.py` | 串联数值查询和绘图，支持仅绘图、仅查询模式 |
 | `plotting/render.py` | 按帧汇总所有成员的诊断图、有效性处理和图片校验复用 |
+| `plotting/gallery.py`、`evidence.py`、`localization.py` | 统一图片入口、D2/E 汇总和已完成定位结果绘图，不训练网络 |
 | `tests/test_queries.py` | 合成几何/雷达数据与导出流程测试 |
 | `tests/test_visualizations.py` | 物理切片、空帧、无效成员、图像复用修复及入口测试 |
 
@@ -71,9 +72,9 @@ bash /data7/ysq/GroupTargets/code/multimodal_fusion/run_queries.sh --no-diagnost
 
 按 episode/frame 和 detection UID 连接，而非关联数组的行号。核对 Track ID、图节点顺序、物理时间、公开模块完成记录、逐段回执和逐帧关系文件 SHA。Track ID 只在本 episode 内唯一；跨 episode 使用 `track_uid`。
 
-雷达输入为 `results/BS_echo/radar_spectra` 与 `radar_spectra_hann`，必须已有完整 `summary.json`。每帧读取原生 `[128,40,16,16]` joint power、四个物理轴、RD/AE 有效性掩码、窗向量、阵元间距及处理属性，并校验旁边 JSON 回执的 HDF5 SHA、原 IQ SHA、配置指纹和 frame index。
+雷达输入为 `results/BS_echo/radar_spectra`，必须已有完整 `summary.json`。每帧读取原生 `[128,40,16,16]` joint power、四个物理轴、RD/AE 有效性掩码、窗向量、阵元间距及处理属性，并校验旁边 JSON 回执的 HDF5 SHA、原 IQ SHA、配置指纹和 frame index。
 
-视觉 `base_local` 的原点和坐标基必须与 HDF5 的基站位置、阵列坐标基一致；视觉与雷达的 episode 元数据 SHA 也必须一致。两个窗版本的原 IQ SHA 和物理坐标轴必须一致。不读取 GT、RGB、原始 IQ 或标注文件，也不读取任何评估报告来生成查询。
+视觉 `base_local` 的原点和坐标基必须与 HDF5 的基站位置、阵列坐标基一致；视觉与雷达的 episode 元数据 SHA 也必须一致。矩形窗谱的原 IQ SHA 和物理坐标轴须通过来源校验。不读取 GT、RGB、原始 IQ 或标注文件，也不读取任何评估报告来生成查询。
 
 LOMO 和关系上下文直接复用现有输出并随查询保存。本阶段它们不参与候选打分，也不重新计算群状态。
 
@@ -133,15 +134,17 @@ f_D = -2 * v_r / wavelength
 results/joint_processing/radar_queries/
   rectangular/episode_XXXXXX/frame_XXXXX.npz
   rectangular/episode_XXXXXX/frame_XXXXX.json
-  hann/episode_XXXXXX/frame_XXXXX.npz
-  hann/episode_XXXXXX/frame_XXXXX.json
-  visualizations/rectangular/episode_XXXXXX/frame_XXXXX.png
-  visualizations/rectangular/episode_XXXXXX/frame_XXXXX.json
-  visualizations/hann/episode_XXXXXX/frame_XXXXX.png
-  visualizations/hann/episode_XXXXXX/frame_XXXXX.json
-  visualizations/summary.json
   summary.json
   .queries.lock
+results/joint_processing/visualizations/
+  radar_queries/rectangular/episode_XXXXXX/frame_XXXXX.png
+  radar_queries/rectangular/episode_XXXXXX/frame_XXXXX.json
+  radar_queries/summary.json
+  query_diagnostics/
+  shared_evidence/
+  localization/
+  index.html
+  summary.json
 ```
 
 一个回波、一个窗版本对应一份 NPZ 数据及一份 JSON 说明。没有复制大型 joint power。NPZ 使用无 pickle 数组：
@@ -178,6 +181,8 @@ JSON 保存物理时间、身份、LOMO、关系特征名称、坐标变换、ch
 
 ## 逐帧可视化
 
+统一启动脚本将图片保存到 `results/joint_processing/visualizations/`。`--visualize-only` 会汇总所有已有阶段的图片，尚未完成的阶段标记等待；不会补跑训练或数值查询。以下四列说明对应其中的 `radar_queries/` 图片。
+
 默认仅绘制固定抽样。当前 1,000 段数据对应第 1、250、500、750、1000 段；每段取首、中、末帧，短航迹不重复取样。可用 `--plot-episodes` 和 `--plot-frames` 调整数量。显式 `--episode` 覆盖航迹抽样，显式 `--frame` 覆盖帧抽样；只有 `--all-visualizations` 会取消未显式指定维度的默认抽样限制。这些绘图选项不传入数值查询阶段，不会减少其数据范围。
 
 一个回波、一个窗版本对应一张 PNG，每个成员占一行，按 Track ID 排序。列顺序为：
@@ -204,13 +209,17 @@ JSON 保存物理时间、身份、LOMO、关系特征名称、坐标变换、ch
 
 HDF5 的局部读取依据 h5py 的 [Dataset slicing / hyperslab 接口](https://docs.h5py.org/en/stable/high/dataset.html#reading-writing-data)。本模块没有改变现有 FFT 处理与数据维度。
 
-### 本次验证记录（2026-12-04）
+## 历史验证记录
+
+以下记录对应 2026-12-04 的旧数据和当时的双窗实现，保留用于追溯；不代表当前单矩形窗流程或新数据的完成状态。当前默认可视化最多为 5 段 × 3 帧，共 15 张。
+
+### 初始验证（2026-12-04）
 
 - 27 项自动测试通过。
-- 真实数据抽取 episode 000001、000801、001000 的全部 44 帧；矩形窗与 Hann 窗共生成 88 份 NPZ/JSON，包含 2,240 个候选。
+- 历史双窗实验曾对 episode 000001、000801、001000 的44帧生成88份产物。该历史计数不代表当前仅矩形窗流程；旧产物不改写。
 - 再次运行时 88 份结果全部复用；只读 `--check-only` 校验通过。
 - 核对 100 份上游输入文件 SHA，无变化；逐份验证输出 SHA、中心深度候选、射线位置重建、有效性 mask 和 LOMO 身份。
-- 当前 sigma 为 uncalibrated，物理速度轴未验证，因此本次候选全部使用全 Doppler 搜索。
+- 当时 sigma 为 uncalibrated，物理速度轴未验证，因此该次候选全部使用全 Doppler 搜索。
 - 这是三段航迹的功能验收，尚未执行全量 1,000 段查询，也没有训练网络或评价新的定位精度。
 
 查询实现 SHA256：`2ea81fa9c707a28d72b2edef9796202612d72c5ee91adc3b766eca488de5f60d`（`scripts/*.py` 的内容绑定）。
@@ -221,10 +230,10 @@ HDF5 的局部读取依据 h5py 的 [Dataset slicing / hyperslab 接口](https:/
 
 37 项测试通过，包括原有 27 项数值测试和 10 项绘图/入口测试。再次运行及只读检查均复用全部 12 张图。抽查 25 份既有数值文件及完成记录的 SHA 无变化，数值查询实现 SHA 也保持不变。另在临时输出目录验证了同一 shell 入口自动依次完成查询与绘图。
 
-本次未启动全量绘图；全量运行入口仍为 `run_queries.sh`，已有完整数值查询时可用 `--visualize-only` 直接生成图片。
+当时未启动全量绘图；已有完整数值查询时可用 `--visualize-only` 直接生成图片。
 
 ### 默认抽样优化（2026-12-04）
 
-默认绘图范围已从 33,240 张改为 5 段航迹各 3 帧、双窗最多 30 张。图像内容和质量保持原设置，抽样变化不使已有相同图片失效。数值查询实现 SHA 和既有查询结果保持不变。
+当时的绘图范围从 33,240 张改为 5 段航迹各 3 帧、双窗最多 30 张。该历史优化保持图像内容和质量，抽样变化不使已有相同图片失效，数值查询实现 SHA 和既有查询结果保持不变。
 
-44 项测试通过。在独立临时输出目录用真实数据完成 30 张抽样验证，复用已有 17 张、新生成 13 张；抽查 21 份数值文件及完成记录的 SHA 无变化。旧的全量进程仍使用启动时的任务列表，需要先在原终端停止，再重新启动以应用抽样设置。既有非抽样图片保留，不会在这次优化中删除。
+当时 44 项测试通过。在独立临时输出目录用旧数据完成 30 张抽样验证，复用已有 17 张、新生成 13 张；抽查 21 份数值文件及完成记录的 SHA 无变化。该次优化没有删除既有非抽样图片。

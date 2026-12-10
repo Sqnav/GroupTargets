@@ -31,8 +31,8 @@ VALIDATED_NUMPY_VERSION = "2.2.5"
 VALIDATED_SCIPY_VERSION = "1.15.3"
 REFERENCE_SHA256 = {
     "scripts/generate_echoes.py": "b4efd41819abaa54dfd2b6a27c1fc59dc5b63f48792ad9282f1f2cc4c7f8fb0d",
-    "scripts/range_separation.py": "5620da277642d5162a4fd5851f5511ae52d33ea40af1f7e901037ee30fb91ecc",
-    "scripts/radar_signal/processor.py": "f168979ce5da3fef45c6ea1444e5d11454f93e800d86bb49f7e44f147d2d8ade",
+    "scripts/range_separation.py": "a559c4c8dd31ad430ab02735d12954e4a4e5aa725ad15df6b4953dad1fbe2771",
+    "scripts/radar_signal/processor.py": "7a9019b069a6bf1b9e1a92b0e79100703a66c2dc93041662c3758197fa374e19",
 }
 _CUDA_STATISTICS=dict(synthesis_calls=0,range_fft_calls=0,synthesized_complex_samples=0)
 _ACTIVE_MANIFEST=None
@@ -174,8 +174,8 @@ def measured_profile(iq, oversampling=4):
     if (iq.shape != FFT_SHAPE or iq.dtype != np.dtype(np.complex64) or oversampling != 4):
         return range_separation.measured_profile(iq, oversampling)
     q, k, _, _ = iq.shape
-    wr = range_separation.hann(k)
-    wt = range_separation.hann(q)**2
+    wr = np.ones(k)
+    wt = np.ones(q)
     result = np.zeros(k*oversampling)
     for start in range(0,q,4):
         # Keep axis=1, complex128 window multiplication, normalization order,
@@ -228,8 +228,8 @@ def cuda_measured_profile(iq,oversampling=4):
     device=compute_device_manifest()['device']
     if device=='cpu':raise RuntimeError('CUDA range FFT requires an explicit CUDA worker')
     q,k,_,_=iq.shape
-    wr=torch.as_tensor(range_separation.hann(k),dtype=torch.float64,device=device)
-    wt=torch.as_tensor(range_separation.hann(q)**2,dtype=torch.float64,device=device)
+    wr=torch.as_tensor(np.ones(k),dtype=torch.float64,device=device)
+    wt=torch.as_tensor(np.ones(q),dtype=torch.float64,device=device)
     signal=torch.as_tensor(np.asarray(iq),device=device)
     result=torch.zeros(k*oversampling,dtype=torch.float64,device=device)
     for first in range(0,q,4):

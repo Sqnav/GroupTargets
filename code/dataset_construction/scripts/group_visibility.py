@@ -16,13 +16,14 @@ from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
-from scipy.ndimage import binary_erosion, distance_transform_edt, maximum_filter
+from scipy.ndimage import binary_erosion, binary_fill_holes, distance_transform_edt, maximum_filter
 from scipy.spatial import ConvexHull
 
 ROOT=Path(__file__).resolve().parents[1]
-SELECTION_MANIFEST=ROOT/'assets/uav_reference_centers/selection_manifest.json'
+SELECTION_MANIFEST=ROOT/'configs/visibility_mesh_sources.json'
 VERSION='full_render_mesh_projected_hulls_v1'
 RENDER_QUALITY_VERSION='local_instance_contrast_v1'
+RENDER_MEASUREMENT_VERSION='external_silhouette_support_v2'
 
 
 def default_render_quality_policy():
@@ -128,9 +129,15 @@ def _quality_masks(segmentation,shape,instance_ids,segmentation_colors_rgb,backg
             raise ValueError('Target palette colors must be unique and differ from background')
         ids=list(range(1,len(colors)+1)) if instance_ids is None else list(instance_ids)
         if len(ids)!=len(colors):raise ValueError('Instance IDs and RGB palette differ in length')
-        masks=np.asarray([np.all(seg==color,axis=-1) for color in colors],dtype=bool)
+        # Lossless 24-bit RGB matching: avoid N full-image three-channel
+        # comparisons and implicit int64 promotion of uint8 pixels.
+        codes=((seg[:,:,0].astype(np.uint32)<<16)
+               |(seg[:,:,1].astype(np.uint32)<<8)|seg[:,:,2].astype(np.uint32))
+        packed=((colors[:,0].astype(np.uint32)<<16)
+                |(colors[:,1].astype(np.uint32)<<8)|colors[:,2].astype(np.uint32))
+        masks=np.asarray([codes==color for color in packed],dtype=bool)
         # Every non-background label is excluded, including unknown instances.
-        occupied=np.any(seg!=background,axis=-1)
+        occupied=codes!=((int(background[0])<<16)|(int(background[1])<<8)|int(background[2]))
     else:
         raise ValueError('Expected integer H x W labels, boolean N x H x W masks, or uint8 RGB labels')
     if not ids or len(ids)>100 or any(type(identity) not in (int,np.int32,np.int64) for identity in ids):
@@ -150,8 +157,12 @@ def evaluate_render_quality(image,segmentation,instance_ids=None,*,policy,channe
     Masks/labels are transient acceptance inputs, never detector/model inputs.
 
     A ring outside each actual instance mask supplies background pixels, with
-    every other known label excluded. Each 8-connected silhouette pixel is
-    paired to its nearest valid ring pixel within the configured radius. Both
+    every other known label excluded. Background coverage is measured on the
+    external silhouette: enclosed holes are not required to contain a clean
+    background ring. Hole filling is used ONLY to select this coverage boundary;
+    instance area, boxes, background samples and contrast retain the exact mask.
+    All supported original boundary pixels (including internal edges) remain
+    paired to their nearest valid ring pixel within the configured radius. Both
     luminance and RGB difference are measured; a textured whole-image mean or
     a mostly-empty bounding-box mean cannot substitute for target pixels.
     These are reproducible byte-space heuristics, not photometric calibration,
@@ -204,6 +215,12 @@ def evaluate_render_quality(image,segmentation,instance_ids=None,*,policy,channe
         background=(maximum_filter(local,size=2*radius+1,mode='constant',cval=False)
             &~maximum_filter(local,size=2*inner+1,mode='constant',cval=False)&~taken)
         boundary=local&~binary_erosion(local,structure=np.ones((3,3),bool),border_value=0)
+        # Narrow enclosed openings in guards/rotors can lose their entire
+        # background to the exclusion band. That is missing measurement support,
+        # not evidence of poor contrast. Require coverage of the outer silhouette
+        # instead, without inventing filled target pixels or background colors.
+        silhouette=binary_fill_holes(local)
+        outer_boundary=local&~binary_erosion(silhouette,structure=np.ones((3,3),bool),border_value=0)
         n_background=int(background.sum());n_boundary=int(boundary.sum())
         detail.update(boundary_pixels=n_boundary,background_pixels=n_background)
         luma=color@np.asarray([.2126,.7152,.0722])
@@ -214,7 +231,14 @@ def evaluate_render_quality(image,segmentation,instance_ids=None,*,policy,channe
             detail.update(accepted=False);targets.append(detail);continue
         distances,nearest=distance_transform_edt(~background,return_indices=True)
         by,bx=np.nonzero(boundary);supported=distances[by,bx]<=radius
-        coverage=float(supported.mean());detail['boundary_coverage']=coverage
+        n_outer=int(outer_boundary.sum())
+        n_outer_supported=int(np.count_nonzero(distances[outer_boundary]<=radius))
+        coverage=float(n_outer_supported/n_outer) if n_outer else 0.
+        detail.update(boundary_coverage=coverage,all_boundary_coverage=float(supported.mean()),
+            boundary_supported_pixels=int(supported.sum()),outer_boundary_pixels=n_outer,
+            outer_boundary_supported_pixels=n_outer_supported)
+        if n_outer_supported<settings['minimum_boundary_pixels']:
+            failures.append('insufficient_supported_outer_boundary_pixels')
         detail['background_luma_p10_p50_p90']=[float(v) for v in np.quantile(luma[background],[.1,.5,.9])]
         if coverage<settings['minimum_boundary_coverage']:failures.append('insufficient_local_boundary_support')
         if not supported.any():
@@ -236,7 +260,8 @@ def evaluate_render_quality(image,segmentation,instance_ids=None,*,policy,channe
         if clipped>settings['maximum_joint_overexposed_fraction']:failures.append('target_and_background_clipped')
         detail['accepted']=not failures;targets.append(detail)
     failed=[v['instance_id'] for v in targets if not v['accepted']]
-    return dict(enabled=True,version=RENDER_QUALITY_VERSION,policy_sha256=render_quality_policy_digest(settings),
+    return dict(enabled=True,version=RENDER_QUALITY_VERSION,measurement_version=RENDER_MEASUREMENT_VERSION,
+        policy_sha256=render_quality_policy_digest(settings),
         calibration_status=settings['calibration_status'],calibrated=False,accepted=not failed,failed_instance_ids=failed,
         targets=targets,channel_order=channel_order,
         color_measurement='Rec709 gamma-coded uint8 luminance proxy and maximum RGB channel difference',
@@ -325,8 +350,15 @@ def full_mesh_hull_vertices(reference):
 
 def validate_visibility_contract(reference,contract):
     expected=visibility_contract(reference)
-    if not isinstance(contract,dict) or contract!=expected:
-        raise ValueError('Frozen complete visibility geometry changed or is incomplete')
+    if not isinstance(contract,dict):raise ValueError('Missing frozen visibility geometry')
+    if contract!=expected:
+        # The deleted selection manifest is not recreated or assigned a false SHA.
+        # Historical geometry is readable only when all actual mesh identities,
+        # dimensions, reference offsets and derived hull measurements still match.
+        key='source_selection_manifest_sha256'
+        historical=_selection(_identity(SELECTION_MANIFEST)).get('historical_selection_manifest_sha256')
+        if (contract.get(key)!=historical or {k:v for k,v in contract.items() if k!=key}!={k:v for k,v in expected.items() if k!=key}):
+            raise ValueError('Frozen complete visibility geometry changed or is incomplete')
     return expected
 
 

@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Durable barriers: planning, capture, direct mixed echoes, FFT and validation."""
+"""Durable barriers: planning, capture, direct mixed echoes and validation."""
 from runtime_layout import directory as _directory
 import argparse,ast,concurrent.futures,copy,fcntl,hashlib,json,os,queue,shutil,signal,subprocess,sys,threading,time
 from contextlib import ExitStack
 from pathlib import Path
 import planning_resampling as resampling
-from build_dataset import Builder,ROOT,SOURCE_ROOT,PYTHON,read,save,alive,write_episode_timing_summary,rebuild_state,stop_child
+from build_dataset import Builder,CaptureInfrastructureError,ROOT,SOURCE_ROOT,PYTHON,read,save,alive,write_episode_timing_summary,rebuild_state,stop_child
 from formation_counts import formation_counts,formation_member_choices,STRUCTURES
 from echo_config_compat import worker_echo_outputs,config_identity,echo_path,select_episode_config,read_episode_config
 from plan_preview_paths import check_real_path,is_preview_only_output
@@ -13,6 +13,52 @@ from runtime_layout import canonical as _layout_path, equivalent as _layout_equa
 
 
 SEARCH_FAILURES={'budget_exhausted','geometry_exhausted'}
+
+
+class PlanningTaskQueue(queue.Queue):
+    """Shared work with GPU-local recovery only for existing search cursors.
+
+    A retry is classified again after its episode claim is released. A new
+    frozen scenario has no cursor and is immediately eligible on any worker.
+    Waiting workers stay alive while another worker can still enqueue retries.
+    """
+    def __init__(self,requirement,gpu_uuids):
+        super().__init__()
+        self.requirement=requirement;self.gpu_uuids=set(gpu_uuids)
+
+    def put(self,number,block=True,timeout=None):
+        required=self.requirement(number)
+        if required is not None and required not in self.gpu_uuids:
+            raise ValueError(f'Planning recovery GPU is unavailable for episode_{number:06d}: {required}')
+        super().put((number,required),block,timeout)
+
+    def get_for(self,gpu_uuid,timeout=.5):
+        deadline=time.monotonic()+timeout
+        with self.not_empty:
+            while True:
+                for index,(number,required) in enumerate(self.queue):
+                    if required is None or required==gpu_uuid:
+                        del self.queue[index];self.not_full.notify()
+                        return number
+                remaining=deadline-time.monotonic()
+                if remaining<=0:raise queue.Empty
+                self.not_empty.wait(remaining)
+
+
+class VerificationProgress:
+    """Small independent heartbeat, including checks before status initialization."""
+    def __init__(self,root,stage,total):
+        self.path=Path(root)/'reports/verification_progress.json'
+        self.stage=stage;self.total=total;self.last=-float('inf')
+        self.started=time.time();self.update(0)
+
+    def update(self,completed):
+        now=time.monotonic()
+        if completed not in (0,self.total) and now-self.last<1:return
+        self.last=now
+        save(self.path,dict(stage=self.stage,total=self.total,completed=completed,
+            status='complete' if completed==self.total else 'running',pid=os.getpid(),
+            started_unix=self.started,updated_unix=time.time()))
 
 
 def configure_planning_root(args):
@@ -72,12 +118,13 @@ def batch_digest(value):
     return hashlib.sha256(json.dumps(value,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
 
 
-def production_contract(root):
+def production_contract(root, *, resume=False):
     """Authenticate every original plan before explicitly beginning production.
 
     Planning and production have different software contracts. The old marker,
     receipts and status remain byte-for-byte evidence, never upgraded in place.
     The contract always protects the whole batch, including for a small smoke.
+    Resume and publication may reuse exact file-bound content checks.
     """
     from render_planning import MODE,verify_qualification
     root=Path(root).resolve();marker=root/'planning_workspace.json';planning=read(marker,{})
@@ -103,6 +150,7 @@ def production_contract(root):
     for name in configuration:protect(root/'configs'/name)
     from echo_config_compat import scope_episode_config,preserve_plan_range_policy
     master=read(root/'configs/echo_config.json');episodes={}
+    progress=VerificationProgress(root,'resume_authenticate' if resume else 'authenticate',planning['count'])
     for number in range(planning['start'],planning['start']+planning['count']):
         name=f'episode_{number:06d}';path=_directory(root,'plans')/(name+'.json');protect(path)
         receipt_path=job/name/'phase_state.json';protect(receipt_path)
@@ -118,7 +166,7 @@ def production_contract(root):
         episodes[name]=dict(frames=len(plan['frames']),plan_receipt=receipt,
             sampling_assignment=plan.get('metadata',{}).get('sampling_assignment'))
         if render_qualified:
-            qualification=verify_qualification(root,name,job/name,SOURCE_ROOT)
+            qualification=verify_qualification(root,name,job/name,SOURCE_ROOT,allow_resume=resume)
             capture=read(receipt_path,{}).get('capture',{})
             qualification_path=job/name/'render_qualification.json'
             if (capture.get('status')!='passed' or capture.get('frames')!=len(plan['frames'])
@@ -133,13 +181,13 @@ def production_contract(root):
                 # preserve those exact identities without a second full read.
                 protected[str((_directory(root,'data')/name/relative).relative_to(root))]=copy.deepcopy(identity)
             episodes[name].update(capture_receipt=capture,render_qualification=qualification)
+        progress.update(number-planning['start']+1)
 
     for path in sorted((_directory(root,'previews')).rglob('*')):
         check_real_path(path)
         if path.is_file():protect(path)
     software=implementation_identity(SOURCE_ROOT)
-    # Postprocessing freezes its complete software/config contract when that
-    # stage starts; capture does not depend on the reporting implementation.
+    # Freeze the production contract; this pipeline ends at validated mixed IQ.
     return dict(version=1,mode='isolated_production',source_root=str(SOURCE_ROOT),output_root=str(root),
         start=planning['start'],count=planning['count'],planning_job=str(job),
         planning_implementation_identity=planning['implementation_identity'],implementation_identity=software,
@@ -165,7 +213,7 @@ def configure_production_root(args):
             or requested.is_relative_to(SOURCE_ROOT)):
         raise ValueError('Production output must be independent of protected canonical data/source paths')
     if not requested.is_dir():raise ValueError('Production root must already contain completed isolated plans')
-    contract=production_contract(requested)
+    contract=production_contract(requested,resume=not getattr(args,'status',False))
     if args.start<contract['start'] or args.start+args.count>contract['start']+contract['count']:
         raise ValueError('Production selection falls outside the protected planning batch')
     marker=requested/'production_workspace.json'
@@ -212,6 +260,23 @@ def capture_validation_identity(root,name):
         inputs={key:hashlib.sha256(path.read_bytes()).hexdigest() for key,path in small.items()})
 
 
+def restored_capture_inputs(root,job,name,inherited):
+    """Rebind RGB receipts to the already-authenticated production contract.
+
+    Restoring a capture must not discover/prepare downstream IQ. The contract
+    validated the plan and scoped RF settings; IQ provenance is independently
+    checked by the echo stage. Revalidation may replace the production-side
+    validation report, so still hash its actual current bytes here.
+    """
+    root,job=Path(root),Path(job);data=_directory(root,'data')/name
+    paths=dict(plan=_directory(root,'plans')/(name+'.json'),metadata=data/'metadata.json',
+        frames=data/'frames.jsonl',validation=job/name/'validation/dataset_validation.json',
+        render_qualification=job/name/'render_qualification.json')
+    inputs={key:small_file_identity(path)['sha256'] for key,path in paths.items()}
+    inputs['radar_config']=inherited['plan_receipt']['inputs']['radar_config']
+    return inputs
+
+
 def small_file_identity(path):
     """Fingerprint small provenance/manifest inputs, never multi-GB IQ trees."""
     path=Path(path);check_real_path(path)
@@ -222,7 +287,7 @@ def small_file_identity(path):
 
 def prepared_batch_configuration(root):
     result={}
-    for name in ('dataset_config.json','uav_appearance.json','uav_reference_centers.json','echo_config.json','planning_search.json','airsim_settings.json'):
+    for name in ('dataset_config.json','uav_appearance.json','uav_reference_centers.json','visibility_mesh_sources.json','echo_config.json','planning_search.json','airsim_settings.json'):
         path=Path(root)/'configs'/name
         if path.exists():
             check_real_path(path);result[name]=read(path)
@@ -245,7 +310,7 @@ def owned_builder_alive(pid,root,scripts=('build_dataset.py','build_dataset_para
 
 
 def implementation_identity(root):
-    root=Path(root);processing=root.parent/'echo_processing/scripts'
+    root=Path(root);processing=SOURCE_ROOT.parent/'BS_echo/scripts'
     # Search checkpoints bind every Python source, including the coordinator.
     paths=sorted((root/'scripts').rglob('*.py'))
     paths.extend(processing/name for name in ('spectra.py','process_echoes.py','plotting.py'))
@@ -859,12 +924,17 @@ def _prepare_whole_batch(root,job,start,count,phase='all',output_locks_held=Fals
 def frozen_formation(spec):
     if not isinstance(spec,dict):return None
     kind=spec.get('formation_type');count=spec.get('member_count')
-    if spec.get('group_size_policy')=='sampled_per_formation_v2':
+    if spec.get('group_size_policy') in ('sampled_per_formation_v2','fixed_per_formation_v2'):
         try:choices=formation_member_choices(spec)
         except ValueError:return None
-        if kind not in STRUCTURES or type(count) is not int or count not in choices[kind]:return None
-        return dict(formation_type=kind,member_count=count,group_size_policy='sampled_per_formation_v2',
+        if kind not in choices or type(count) is not int or count not in choices[kind]:return None
+        result=dict(formation_type=kind,member_count=count,group_size_policy=spec['group_size_policy'],
             formation_member_count_choices=choices)
+        # The reduced cursor record must retain the horizontal geometry tag;
+        # otherwise a second validation interprets its seven keys as ten.
+        if spec.get('formation_geometry_version')=='horizontal_seven_formations_v3':
+            result['formation_geometry_version']=spec['formation_geometry_version']
+        return result
     if kind not in ('line','v','ring','grid','staggered_3d') or type(count) is not int or not 5<=count<=10:
         return None
     return dict(formation_type=kind,member_count=count)
@@ -934,7 +1004,7 @@ def planning_progress(folder,base_attempts,plan_exists=False,strategy_revision=N
                 raise ValueError('Cannot verify frozen formation for nonzero planning cursor; original search files preserved')
         if spec is not None:
             kind=spec['formation_type'];count=spec['member_count']
-            if spec.get('group_size_policy')=='sampled_per_formation_v2':
+            if spec.get('group_size_policy') in ('sampled_per_formation_v2','fixed_per_formation_v2'):
                 choices=formation_member_choices(spec)
                 if count not in choices[kind]:raise ValueError('Frozen variable formation count differs from its choices')
             else:
@@ -1040,25 +1110,88 @@ class Worker(Builder):
             self.environment['CUDA_VISIBLE_DEVICES']=''
         self.active_output=self.echo_output;self.scene_managed=False
         self.echo_service=None;self.echo_service_directory=None
+        self.planning_service=None;self.planning_service_directory=None
+
+    def _planning_service_command(self,command,folder,timeout):
+        if getattr(self.args,'production_root',None) is not None:
+            raise RuntimeError('Isolated production forbids replanning')
+        record=self._stage_timer['record'];record['command']=list(command)
+        if '--joint-report' in command:
+            record['joint_report']=str(command[command.index('--joint-report')+1])
+        planner=next((arg for arg in command if arg in
+                      ('scripts/group_planner.py',str(SOURCE_ROOT/'scripts/group_planner.py'))),None)
+        if planner is None:raise ValueError('Unexpected planner command')
+        argv=list(command[command.index(planner)+1:])
+        if self.planning_service is None:
+            self.planning_service_directory=self.work/'planning_service'/str(time.time_ns())
+            self.planning_service_directory.mkdir(parents=True)
+            with (self.planning_service_directory/'service.log').open('ab') as stream:
+                self.planning_service=subprocess.Popen([PYTHON,'-u',str(SOURCE_ROOT/'scripts/planning_service.py'),
+                    '--serve',str(self.planning_service_directory),'--owner-pid',str(os.getpid())],
+                    cwd=SOURCE_ROOT,env=self.environment,stdin=subprocess.DEVNULL,stdout=stream,stderr=subprocess.STDOUT)
+        elif self.planning_service.poll() is not None:
+            raise CaptureInfrastructureError(f'Planning service exited; see {self.planning_service_directory}/service.log')
+        service=self.planning_service;self.child=service
+        record.update(child_pid=service.pid,persistent_service=True)
+        self.update(stage='plan',stage_started_unix=time.time(),command=list(command),child_pid=service.pid)
+        log=self.planning_folder(self.state['current_episode'],folder)/'plan.log'
+        print(json.dumps(dict(event='stage',episode=self.state['current_episode'],stage='plan',log=str(log))),flush=True)
+        with log.open('a') as stream:
+            stream.write('\nPersistent planning stage started '+time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())+'\n')
+        request_id=str(time.time_ns())
+        save(self.planning_service_directory/'request.json',dict(id=request_id,argv=argv,log=str(log)))
+        deadline=time.monotonic()+timeout
+        reply={}
+        try:
+            while True:
+                if self.coordinator.stop.is_set():raise KeyboardInterrupt()
+                reply=read(self.planning_service_directory/'result.json',{})
+                if reply.get('id')==request_id:
+                    record.update(service_execution_seconds=reply['finished_unix']-reply['started_unix'],
+                        planning_cache=reply.get('cache',{}))
+                    if reply['returncode'] in (78,130):
+                        raise CaptureInfrastructureError(f'Planning service stopped: {reply.get("error")}; see {log}')
+                    if reply['returncode']:
+                        raise RuntimeError(f'plan failed ({reply["returncode"]}); see {log}')
+                    return
+                if service.poll() is not None:
+                    raise CaptureInfrastructureError(f'Planning service exited; see {self.planning_service_directory}/service.log')
+                if time.monotonic()>=deadline:raise subprocess.TimeoutExpired(command,timeout)
+                self._timing_heartbeat();time.sleep(.05)
+        except BaseException:
+            # Ordinary geometric failure is a completed reply and may retry in
+            # this same process. Interrupt/timeout must reap the active request.
+            if not (reply.get('id')==request_id and reply.get('returncode') not in (78,130)):
+                stop_child(service)
+            raise
+        finally:
+            if self.child is service:self.child=None
 
     def _command(self,stage,command,folder,timeout):
+        if stage=='plan' and getattr(self.args,'persistent_planning',True):
+            return self._planning_service_command(command,folder,timeout)
         if stage=='validate' and self.phase=='echo' and getattr(self.coordinator,'echo_validation_pool',None) is not None:
             name=self.state['current_episode'];future=self.coordinator.prefetch_validation(name)
-            self.update(stage=stage,stage_started_unix=time.time(),command=list(command),child_pid=None)
+            self.update(stage='wait_validation' if not future.done() else stage,
+                stage_started_unix=time.time(),command=list(command),child_pid=None)
             self._stage_timer['record']['command']=list(command)
             while not future.done():
                 if self.coordinator.stop.is_set():raise KeyboardInterrupt()
                 self._timing_heartbeat();time.sleep(.05)
             result=future.result()
+            self.update(stage=stage,stage_started_unix=time.time())
             self._stage_timer['record'].update(prefetch_cpu_stage_seconds=result['seconds'],
                 prefetch_started_unix=result['started_unix'],prefetch_finished_unix=result['finished_unix'],
                 prefetch_report=str(folder/'capture_prefetch.json'),
                 timing_scope='duration_seconds is foreground wait; prefetch_cpu_stage_seconds includes all background validation work')
-            if result.get('validation_execution')=='reused_reference_center_full_decode':
+            if result.get('validation_execution') in ('reused_reference_center_full_decode','reused_process_full_capture'):
                 self._stage_timer['record'].update({key:result[key] for key in
                     ('validation_execution','source_receipt','source_finished_unix','source_full_decode_seconds')})
                 self._stage_timer['record']['timing_scope']='foreground wait and identity-check time only; source_full_decode_seconds retains original work, or null when the legacy receipt did not record it'
             if result['returncode']:raise RuntimeError('Prefetched image validation failed; see '+str(folder/'validate_prefetch.log'))
+            if (result.get('validation_execution')=='reused_process_full_capture'
+                    and not Builder(self.args).reusable_capture_check(name)):
+                raise ValueError('Capture validation dependencies changed after process-local reuse: '+name)
             if self.coordinator.capture_signature(name)!=result['signature']:
                 raise ValueError('Capture inputs changed after prefetched full image validation: '+name)
             with self.coordinator.mutex:self.coordinator.echo_validations.pop(name,None)
@@ -1100,14 +1233,80 @@ class Worker(Builder):
         except (KeyboardInterrupt,subprocess.TimeoutExpired):
             stop_child(self.echo_service);raise
 
+    def _echo_config_signature(self,name,master):
+        from build_dataset import _file_stamp,_validation_stamp
+        from echo_config_compat import find_echo_output
+        data=_directory(ROOT,'data')/name
+        paths=[_directory(ROOT,'plans')/(name+'.json'),data/'metadata.json',data/'frames.jsonl']
+        output=find_echo_output(ROOT,self.job,name)
+        if output is not None:paths.append(output/'metadata.json')
+        return (name,config_identity(master,name),str(output) if output is not None else None,
+            tuple((str(path),_file_stamp(path)) for path in paths),_validation_stamp())
+
+    def episode_echo_config(self,name):
+        if (self.phase!='echo' or getattr(self.args,'production_root',None) is None
+                or getattr(self.args,'observer_reference','body')!='camera_optical_center'):
+            return super().episode_echo_config(name)
+        # read_episode_config already makes an atomic, independent snapshot.
+        # CPU provenance subprocesses must never hold the coordinator mutex.
+        master=read_episode_config(ROOT/'configs/echo_config.json',name)
+        signature=self._echo_config_signature(name,master)
+        if signature[2] is not None:
+            metadata=read(Path(signature[2])/'metadata.json',{})
+            if metadata.get('provenance',{}).get('model')!='group_plus_observer_camera_optical_center_pipeline_v1':
+                # Legacy verifiers may modify module-global RF state; retain
+                # their original serialization instead of running them in parallel.
+                return super().episode_echo_config(name)
+        cached=getattr(self,'_echo_config_snapshot',None)
+        if cached is not None and cached[0]==signature:
+            return copy.deepcopy(cached[1]),cached[2]
+        self.update(stage='prepare_echo',stage_started_unix=time.time())
+        local,output=select_episode_config(ROOT,self.job,name,master)
+        current=read_episode_config(ROOT/'configs/echo_config.json',name)
+        if signature!=self._echo_config_signature(name,current):
+            raise ValueError('IQ configuration/provenance changed during unlocked preparation: '+name)
+        self._echo_config_snapshot=(signature,copy.deepcopy(local),output)
+        return local,output
+
+    def publish_echo_station(self,name,path):
+        if self.phase!='echo' or getattr(self.args,'production_root',None) is None:
+            return super().publish_echo_station(name,path)
+        # Production consumes already frozen stations; it never adds a new
+        # station. Validate the per-episode snapshot without a shared writer.
+        station=read(path).get('stations',{}).get(name)
+        master=read_episode_config(ROOT/'configs/echo_config.json',name)
+        if station is None or master.get('stations',{}).get(name)!=station:
+            raise ValueError('Production IQ station differs from frozen master: '+name)
+
     def sync_station(self):
         name=self.state['current_episode']
+        if self.phase=='echo' and getattr(self.args,'production_root',None) is not None:
+            local,_=self.episode_echo_config(name)
+            if read(self.echo_config,{})!=local:save(self.echo_config,local)
+            self.publish_echo_station(name,self.echo_config)
+            return
         with self.coordinator.mutex:
-            # Always rebuild from master or this episode's original IQ, so a
-            # legacy instrument cannot leak into the next new episode.
+            # Other modes retain their original serialized station writes.
             local,_=self.episode_echo_config(name)
             save(self.echo_config,local)
             if not getattr(self.args,'render_qualified_planning',False):self.publish_echo_station(name,self.echo_config)
+
+    def retained_scene_after_rejection(self, metadata_path):
+        """Probe the lease in the capture worker's isolated process environment."""
+        # Coordinator threads share os.environ. An in-process OwnedScene would
+        # resolve the coordinator's default settings instead of this GPU's file.
+        # Never temporarily mutate os.environ: concurrent workers would race.
+        probe = ('import sys; sys.path.insert(0, sys.argv[1]); '
+                 'from owned_scene import retained_quality_rejection; '
+                 'sys.exit(0 if retained_quality_rejection('
+                 'sys.argv[2], int(sys.argv[3]), sys.argv[4]) else 3)')
+        result = subprocess.run([PYTHON, '-B', '-c', probe, str(SOURCE_ROOT/'scripts'),
+            str(ROOT), str(self.state['port']), str(metadata_path)],
+            env=self.environment, cwd=SOURCE_ROOT, timeout=30)
+        if result.returncode not in (0, 3):
+            raise CaptureInfrastructureError(
+                f'{self.id}: retained scene ownership probe failed ({result.returncode})')
+        return result.returncode == 0
 
     def close_scene(self):
         """Release only the scene acquired by this worker's capture commands."""
@@ -1343,6 +1542,18 @@ class Worker(Builder):
                 self.sync_station()
             final=echo_path(_directory(ROOT,'data'),name)
             self.active_output=_directory(ROOT,'data') if final.exists() else self.echo_output
+            if stage in ('echo','verify_echo'):
+                from echo_config_compat import find_echo_output
+                existing=find_echo_output(ROOT,self.job,name)
+                if existing is not None:
+                    metadata=read(existing/'metadata.json',{})
+                    backend=metadata.get('provenance',{}).get('group_backend',{})
+                    required=backend.get('device_identity',{}).get('gpu_uuid')
+                    actual=self.gpu.get('uuid') if self.gpu is not None else None
+                    if backend.get('device_kind')=='cuda' and (not required or not actual or
+                            str(required).removeprefix('GPU-').lower()!=str(actual).removeprefix('GPU-').lower()):
+                        raise ValueError(f'{name}: existing IQ belongs to physical GPU {required}, '
+                            f'but worker selected {actual}; preserve the output and resume on its original GPU')
             if stage=='echo' and not final.exists():
                 with self.coordinator.mutex:
                     candidates=worker_echo_outputs(self.job,name)
@@ -1379,7 +1590,11 @@ class Worker(Builder):
     def run_queue(self,tasks):
         try:
             while not self.coordinator.stop.is_set():
-                try:number=tasks.get(timeout=.5)
+                if isinstance(tasks,PlanningTaskQueue) and self.state.get('status')!='waiting':
+                    self.update(status='waiting',stage='idle',current_episode=None)
+                try:
+                    number=(tasks.get_for(self.gpu['uuid'],timeout=.5)
+                            if isinstance(tasks,PlanningTaskQueue) else tasks.get(timeout=.5))
                 except queue.Empty:
                     with tasks.all_tasks_done:
                         if tasks.unfinished_tasks==0:break
@@ -1394,7 +1609,7 @@ class Worker(Builder):
                     claim=getattr(self.coordinator,'claim',None)
                     if claim is not None:claim(name,self);claimed=True
                     for attempt in range(1,self.args.capture_retries+1):
-                        self.update(current_episode=name,attempt=attempt)
+                        self.update(status='running',current_episode=name,attempt=attempt)
                         try:
                             phase=getattr(self,'phase','all')
                             result=self.episode(number) if phase=='all' else self.episode(number,phase=phase)
@@ -1404,12 +1619,15 @@ class Worker(Builder):
                             self.coordinator.record(name,result)
                             break
                         except OSError:raise
+                        except CaptureInfrastructureError:raise
                         except Exception as exc:
                             if self.coordinator.stop.is_set():raise KeyboardInterrupt()
                             stage=self.state.get('stage')
                             from render_planning import RenderQualityRejected,reject
                             if isinstance(exc,RenderQualityRejected) and getattr(self.args,'render_qualified_planning',False):
-                                self.close_scene()
+                                if not self.retained_scene_after_rejection(
+                                        _directory(ROOT,'data')/name/'metadata.json'):
+                                    self.close_scene()
                                 transaction=reject(self,ROOT,name,folder,exc)
                                 retry=bool(transaction['resampled'])
                                 journal=resampling.load(folder,name)
@@ -1451,13 +1669,21 @@ class Worker(Builder):
             raise
         finally:
             try:
-                if self.echo_service is not None:
-                    stop_child(self.echo_service)
-                    if self.child is self.echo_service:self.child=None
-                self.close_scene()
+                try:
+                    if self.planning_service is not None:
+                        stop_child(self.planning_service)
+                        if self.child is self.planning_service:self.child=None
+                finally:
+                    try:
+                        if self.echo_service is not None:
+                            stop_child(self.echo_service)
+                            if self.child is self.echo_service:self.child=None
+                    finally:self.close_scene()
             finally:
                 child=getattr(self,'child',None)
-                unreaped=child is not None and child.poll() is None
+                child=next((p for p in (child,self.planning_service,self.echo_service)
+                            if p is not None and p.poll() is None),None)
+                unreaped=child is not None
                 self.update(status='stop_failed' if unreaped else 'stopped',stage='idle',
                     current_episode=None,child_pid=child.pid if unreaped else None)
 
@@ -1507,12 +1733,16 @@ class Coordinator:
     def prepare_production_run(self):
         contract=getattr(self.args,'production_contract',None)
         if contract is None:return
+        if small_file_identity(ROOT/'configs/echo_config.json')!=contract['protected_files']['configs/echo_config.json']:
+            raise ValueError('Frozen RF configuration changed after production authentication')
         self.state['production_contract']=dict(path=str(ROOT/'production_workspace.json'),
             sha256=small_file_identity(ROOT/'production_workspace.json')['sha256'],
             original_planning_job=contract['planning_job'])
         self.state['planning_sampling_coverage']=contract.get('planning_sampling_coverage')
         snapshot=self.job/'configuration_at_start.json'
         if not snapshot.exists():save(snapshot,prepared_batch_configuration(ROOT))
+        self._restored_qualified_capture=False
+        progress=VerificationProgress(ROOT,'restore',self.args.count)
         for number in range(self.args.start,self.args.start+self.args.count):
             name=f'episode_{number:06d}';inherited=contract['episodes'][name]
             folder=self.job/name;folder.mkdir(exist_ok=True)
@@ -1536,20 +1766,25 @@ class Coordinator:
                     # Echo may have independently revalidated the same RGB and
                     # updated its ordinary capture receipt. The frozen render
                     # qualification remains immutable across that revalidation.
-                    current=Builder(self.args).receipt_inputs(name,'capture')
+                    current=restored_capture_inputs(ROOT,self.job,name,inherited)
                     if (existing_capture.get('status')!='passed'
                             or existing_capture.get('frames')!=inherited['frames']
                             or existing_capture.get('inputs')!=current
                             or any(v is None for v in current.values())):
                         raise ValueError('Production capture receipt no longer matches its qualified RGB: '+name)
                     capture=existing_capture
-                receipts['capture']=capture;save(path,receipts)
+                if existing_capture!=capture:
+                    receipts['capture']=capture;save(path,receipts)
 
             self.state.setdefault('episodes',{}).setdefault(name,dict(status='planned',stage='plan',
                 frames=inherited['frames'],sampling_assignment=inherited['sampling_assignment'],
                 inherited_plan_receipt=str(Path(contract['planning_job'])/name/'phase_state.json'),
                 phases=dict(plan=dict(status='passed',inherited=True),
                     **({'capture':dict(status='passed',inherited=True,render_qualified=True)} if contract.get('render_qualified') else {}))))
+            progress.update(number-self.args.start+1)
+        # This proof is local to this successful authentication/restore call.
+        # It only avoids rediscovery; the capture barrier still checks payloads.
+        self._restored_qualified_capture=bool(contract.get('render_qualified'))
 
     def prepare_whole_batch_run(self):
         generation=getattr(self.args,'batch_generation',None)
@@ -1834,49 +2069,6 @@ class Coordinator:
                 restart_id=journal['restart_id'],journal=str(path),old_identity_sha256=batch_digest(journal['old_identity']),new_identity_sha256=batch_digest(current)))
         save(self.path,self.state)
 
-    def process_echoes(self):
-        """Export and verify spectra only; no detection or quality evaluation."""
-        source=SOURCE_ROOT.parent/'echo_processing'
-        output=SOURCE_ROOT.parents[1]/'results/rd_ae_spectra'
-        if getattr(self.args,'production_root',None) is not None:
-            output=ROOT/'echo_processing/rd_ae_spectra'
-        common=[PYTHON,'-B','-u',str(source/'scripts/process_echoes.py'),
-            '--input-dir',str(_directory(ROOT,'data')),'--output-dir',str(output),
-            '--start',str(self.args.start),'--count',str(self.args.count),
-            '--workers',str(self.args.processing_workers)]
-        env=dict(os.environ,OPENBLAS_NUM_THREADS='1',OMP_NUM_THREADS='1',MKL_NUM_THREADS='1',
-            PYTHONDONTWRITEBYTECODE='1')
-        self.state.update(status='running',observer_qualified_complete=False,
-            completion_scope='Complete RGB, mixed IQ and RD/AE spectrum integrity; no detection performed')
-        post=self.state.setdefault('processing',{})
-        post.update(status='running',output_directory=str(output),mode='rd_ae_only')
-        self.publish()
-        for stage,extra in (('spectra',[]),('verify_spectra',['--check-only'])):
-            self.state.update(stage=stage,active_phase='processing');self.publish()
-            log=self.job/(stage+'.log')
-            try:
-                with log.open('ab') as stream:
-                    self.post_child=subprocess.Popen(common+extra,cwd=source,env=env,
-                        stdin=subprocess.DEVNULL,stdout=stream,stderr=subprocess.STDOUT)
-                    while True:
-                        if self.stop.is_set():raise KeyboardInterrupt('Spectrum processing stopped')
-                        try:result=self.post_child.wait(timeout=5.);break
-                        except subprocess.TimeoutExpired:pass
-                if result:raise RuntimeError(f'{stage} failed ({result}); see {log}')
-            except BaseException:
-                post.update(status='failed',active_stage=stage);self.publish();raise
-            finally:
-                if self.post_child is not None and self.post_child.poll() is None:stop_child(self.post_child)
-                self.post_child=None
-        summary=read(output/'summary.json',{})
-        expected=sum(read(_directory(ROOT,'data')/f'episode_{n:06d}'/'metadata.json')['frame_count']
-            for n in range(self.args.start,self.args.start+self.args.count))
-        if summary.get('status')!='complete' or summary.get('frames')!=expected:
-            raise RuntimeError('Incomplete RD/AE spectrum coverage')
-        post.update(status='complete',frames=expected,finished_unix=time.time())
-        self.publish()
-
-
     def remember_phase_run(self,phase):
         run=self.state.get('phase_runs',{}).get(phase)
         if not run:return
@@ -2013,7 +2205,34 @@ class Coordinator:
             if name in self.claims:raise RuntimeError('Episode already claimed: '+name)
             folder=self.job/name;folder.mkdir(exist_ok=True)
             record=dict(run_id=self.run_id,pid=os.getpid(),worker_id=worker.id,phase=worker.phase,claimed_unix=time.time())
+            if getattr(self,'shared_planning',False) and worker.phase=='plan':
+                required=self.planning_task_affinity(int(name.removeprefix('episode_')))
+                if required is not None and required!=worker.gpu['uuid']:
+                    raise ValueError('Planning recovery must retain its original physical GPU: '+name)
+                affinity=self.state.setdefault('compute_affinity',{})
+                record['previous_compute_affinity']=copy.deepcopy(affinity.get(name))
+                assignment=dict(gpu=worker.gpu['index'],gpu_uuid=worker.gpu['uuid'])
+                affinity[name]=assignment;record['compute_affinity']=assignment
             self.claims[name]=record;save(folder/'claim.json',record);self.publish()
+
+    def planning_task_affinity(self,number):
+        """Pin only in-progress search/capture recovery; fresh work is movable.
+
+        A completed attempt can leave route history as well as an RNG/CUDA
+        checkpoint, so conservatively retain all active search evidence on its
+        recorded GPU. Resampling creates a new active folder and frees the task.
+        """
+        name=f'episode_{number:06d}';folder=self.job/name
+        journal=resampling.load(folder,name)
+        active=resampling.active_folder(folder,journal)
+        search_exists=any(any(active.glob(pattern)) for pattern in (
+            'planning_state.json','joint_round_*.json','route_guidance_*.json',
+            'inherited_route_history.json','checkpoint_source_transition.json'))
+        candidate_exists=(_directory(ROOT,'plans')/(name+'.json')).exists()
+        if not search_exists and not candidate_exists:return None
+        required=self.state.get('compute_affinity',{}).get(name,{}).get('gpu_uuid')
+        if not required:raise ValueError('Planning recovery lacks its original physical GPU: '+name)
+        return required
 
     def release(self,name,worker):
         with self.mutex:
@@ -2023,7 +2242,7 @@ class Coordinator:
             save(self.job/name/'claim.json',dict(record,released_unix=time.time()))
             self.publish()
 
-    def record(self,name,result):
+    def record(self,name,result,*,publish_result=True):
         with self.mutex:
             previous=self.state['episodes'].get(name,{})
             combined=dict(previous)
@@ -2038,15 +2257,19 @@ class Coordinator:
                 combined['phases']=stages
             if result.get('status') in ('planned','captured','complete'):
                 for key in ('error','attempt','planning_rounds_completed','planning_resampling_exhausted'):combined.pop(key,None)
-                plan=read(_directory(ROOT,'plans')/(name+'.json'),{})
-                assignment=plan.get('metadata',{}).get('sampling_assignment')
+                assignment=combined.get('sampling_assignment')
+                if assignment is None or not result.get('reused_phase_receipt'):
+                    plan=read(_directory(ROOT,'plans')/(name+'.json'),{})
+                    assignment=plan.get('metadata',{}).get('sampling_assignment')
                 if assignment is not None:
                     combined.update(sampling_assignment=copy.deepcopy(assignment),coverage_status='assigned_cell_accepted')
             combined.update(result)
             if result.get('render_qualified') and result.get('status')=='planned':
                 combined.setdefault('phases',{})['capture']=dict(status='passed',render_qualified=True,updated_unix=time.time())
-            self.state['episodes'][name]=combined;self.publish()
-            print(json.dumps(dict(event='episode_result',episode=name,**result,completed=self.state['completed'],total=self.args.count)),flush=True)
+            self.state['episodes'][name]=combined
+            if publish_result:
+                self.publish()
+                print(json.dumps(dict(event='episode_result',episode=name,**result,completed=self.state['completed'],total=self.args.count)),flush=True)
 
     def blocked(self,name,phase,reason):
         with self.mutex:
@@ -2058,53 +2281,145 @@ class Coordinator:
             self.state['episodes'][name]=result
             self.publish()
 
-    def phase_tasks(self,phase):
-        pending=[]
+    def checked_episodes(self,phases,*,planning_resume=False):
+        """Read-only bounded parallel checks; state/receipt writes stay on caller.
+
+        Threads share process-local successful decode/geometry proofs across
+        dispatch and barriers. Results retain episode order and GPU assignment.
+        """
+        numbers=[number for number in range(self.args.start,self.args.start+self.args.count)
+                 if self.rebuild_names is None or f'episode_{number:06d}' in self.rebuild_names]
         receipts=Builder(self.args)
-        for number in range(self.args.start,self.args.start+self.args.count):
+        contract=getattr(self.args,'production_contract',None)
+        if contract and contract.get('render_qualified') and self.rebuild_names is None:
+            # Capture provenance must never discover/verify downstream IQ.
+            # The frozen RF binding was authenticated at production entry;
+            # full phase_outputs and stat-bound cache invalidation stay intact.
+            from build_dataset import _file_stamp
+            rf_path=ROOT/'configs/echo_config.json';rf_stamp=_file_stamp(rf_path)
+            if (small_file_identity(rf_path)!=contract['protected_files']['configs/echo_config.json']
+                    or _file_stamp(rf_path)!=rf_stamp):
+                raise ValueError('Frozen RF configuration changed before capture checking')
+            class CaptureReader(Builder):
+                def receipt_inputs(reader,name,stage):
+                    if stage!='capture' or rebuild_state(reader.job,name) is not None:
+                        return super().receipt_inputs(name,stage)
+                    if _file_stamp(rf_path)!=rf_stamp:
+                        raise ValueError('Frozen RF configuration changed during capture checking')
+                    from render_planning import verify_qualification
+                    verify_qualification(ROOT,name,reader.job/name,SOURCE_ROOT,allow_resume=True)
+                    return restored_capture_inputs(ROOT,reader.job,name,contract['episodes'][name])
+            receipts=CaptureReader(self.args)
+        def check(number):
+            if self.stop.is_set():raise KeyboardInterrupt()
+            results={}
+            for phase in phases:
+                results[phase]=(receipts.planned_resume_candidate(number) if planning_resume and phase=='plan'
+                                else receipts.phase_ready(number,phase))
+                if not results[phase]:break
+            return number,results
+        workers=min(getattr(self.args,'validation_workers',4),max(1,len(numbers)))
+        with concurrent.futures.ThreadPoolExecutor(max_workers=workers,thread_name_prefix='capture-check') as pool:
+            yield from pool.map(check,numbers)
+
+    def phase_tasks(self,phase):
+        pending=[];reused=0;last_publish=time.monotonic()
+        progress=VerificationProgress(ROOT,'dispatch_'+phase,self.args.count)
+        if (phase=='capture' and getattr(self,'_restored_qualified_capture',False)
+                and self.rebuild_names is None):
+            # production_contract + prepare_production_run already authenticated
+            # these exact original captures. Do not scan them again to discover
+            # that no rendering is needed. The ordinary barrier below is kept.
+            for number in range(self.args.start,self.args.start+self.args.count):
+                if self.stop.is_set():raise KeyboardInterrupt()
+                name=f'episode_{number:06d}'
+                inherited=self.args.production_contract['episodes'][name]
+                self.record(name,dict(status=SUCCESS_STATUS[phase],stage=phase,phase=phase,
+                    frames=inherited['frames'],reused_phase_receipt=True,
+                    resume_check='authenticated_capture_pending_barrier'),publish_result=False)
+                progress.update(number-self.args.start+1)
+                if time.monotonic()-last_publish>=1.:
+                    self.publish();last_publish=time.monotonic()
+            self.publish()
+            print(json.dumps(dict(event='phase_reuse_summary',phase=phase,reused=self.args.count,
+                validation='restored_qualification_then_capture_barrier')),flush=True)
+            return pending
+        phases={'capture':('plan','capture'),'echo':('capture','echo')}.get(phase,(phase,))
+        if phase=='echo' and getattr(self,'_capture_barrier_passed',False):
+            # A successful barrier in THIS invocation already checked RGB.
+            # Each IQ consumer still checks input identity before using it;
+            # standalone --phase echo retains the normal prerequisite scan.
+            phases=('echo',)
+        for number,checks in self.checked_episodes(phases,planning_resume=(phase=='plan')):
+            progress.update(number-self.args.start)
             name=f'episode_{number:06d}';record=self.state['episodes'].get(name,{})
             if self.rebuild_names is not None and name not in self.rebuild_names:continue
             if phase=='capture':
-                if not receipts.phase_ready(number,'plan'):
+                if not checks.get('plan',False):
                     self.blocked(name,phase,'Capture requires a successfully planned trajectory; no implicit planning')
                     continue
             elif phase=='echo':
-                if not receipts.phase_ready(number,'capture'):
+                if not (getattr(self,'_capture_barrier_passed',False) or checks.get('capture',False)):
                     self.blocked(name,phase,'Echo requires complete validated images; no implicit capture')
                     continue
-            if receipts.phase_ready(number,phase):
+            if checks.get(phase,False):
                 receipt=read(self.job/name/'phase_state.json')[phase]
                 self.record(name,dict(status=SUCCESS_STATUS[phase],stage=phase,phase=phase,
-                    frames=receipt['frames'],reused_phase_receipt=True))
+                    frames=receipt['frames'],reused_phase_receipt=True,
+                    resume_check=('planning_manifests_only_full_check_at_barrier' if phase=='plan'
+                                  and getattr(self.args,'render_qualified_planning',False) else 'complete')),
+                    publish_result=False)
+                reused+=1
+                if time.monotonic()-last_publish>=1.:
+                    self.publish();last_publish=time.monotonic()
                 continue
             if phase=='plan':
                 data=_directory(ROOT,'data')/name
                 if data.exists() and not is_preview_only_output(data):
-                    self.blocked(name,phase,'Existing captured data has an invalid plan receipt; preserving it and refusing to replan')
-                    continue
+                    try:
+                        if not getattr(self.args,'render_qualified_planning',False):
+                            raise ValueError('Existing capture has no valid plan receipt')
+                        from render_planning import candidate_recovery
+                        action=candidate_recovery(ROOT,name,self.job/name,SOURCE_ROOT)
+                    except (OSError,ValueError,KeyError,TypeError,AttributeError) as exc:
+                        self.blocked(name,phase,'Captured candidate recovery refused; preserving data: '+str(exc))
+                        continue
+                    # Re-enter the normal worker with its original plan. The
+                    # planner validates/reuses that file; qualify() validates a
+                    # complete capture, preserves an interrupted one, or routes
+                    # an explicit quality failure through the redraw journal.
+                    print(json.dumps(dict(event='candidate_recovery_queued',episode=name,action=action)),flush=True)
             if getattr(self.args,'correct_reference_centers',False) and phase in ('plan','capture'):
                 raise ValueError(f'{name}: corrected {phase} receipt changed; preserving original images and refusing implicit planning/capture')
             # Receipts are checked inside the phase; external changes never cause
             # a capture/echo request to silently invoke an earlier phase.
             pending.append(number)
         pending.sort(key=lambda i:self.state['episodes'].get(f'episode_{i:06d}',{}).get('status') not in ('failed','retry_pending'))
+        progress.update(self.args.count)
+        self.publish()
+        if reused:print(json.dumps(dict(event='phase_reuse_summary',phase=phase,reused=reused)),flush=True)
         return pending
 
     def verify_phase_barrier(self,phase):
         """Every selected episode must still have a valid receipt and real payload."""
-        receipts=Builder(self.args);failed=[];checked=0
-        for number in range(self.args.start,self.args.start+self.args.count):
+        if phase=='capture':self._capture_barrier_passed=False
+        failed=[];checked=0
+        progress=VerificationProgress(ROOT,'barrier_'+phase,self.args.count)
+        for number,checks in self.checked_episodes((phase,)):
+            progress.update(number-self.args.start)
             name=f'episode_{number:06d}'
             if self.rebuild_names is not None and name not in self.rebuild_names:continue
             checked+=1
             record=self.state['episodes'].get(name,{})
             if (record.get('phases',{}).get(phase,{}).get('status')!='passed'
-                    or not receipts.phase_ready(number,phase)):
+                    or not checks.get(phase,False)):
                 failed.append(name)
                 self.blocked(name,phase,'Stage barrier rejected missing, changed, incomplete or failed stage outputs')
         if failed:
             raise RuntimeError(f'{phase} stage barrier failed for {len(failed)}/{checked} episodes; '
                 'the next stage was not started: '+', '.join(failed[:8]))
+        progress.update(self.args.count)
+        if phase=='capture':self._capture_barrier_passed=True
         return checked
 
     def capture_signature(self,name):
@@ -2125,6 +2440,18 @@ class Coordinator:
         child=None
         try:
             if self.stop.is_set():raise KeyboardInterrupt()
+            verifier=Builder(self.args)
+            if verifier.reusable_capture_check(name):
+                report=folder/'validation/dataset_validation.json'
+                receipt=folder/'phase_state.json'
+                report_sha=small_file_identity(report)['sha256']
+                # Recheck the full dependency binding after reading provenance;
+                # a mutation must fall through to ordinary validation.
+                if verifier.reusable_capture_check(name) and self.capture_signature(name)==signature:
+                    result.update(returncode=0,command=[],validation_execution='reused_process_full_capture',
+                        source_receipt=str(receipt),source_report_sha256=report_sha,
+                        source_finished_unix=None,source_full_decode_seconds=None)
+                    return result
             if getattr(self.args,'correct_reference_centers',False):
                 from reference_center_batch import _validated_capture_receipt
                 previous=_validated_capture_receipt(ROOT,self.job,name)
@@ -2175,6 +2502,9 @@ class Coordinator:
         pending=self.phase_tasks(phase)
         self.state['phase_runs'][phase].update(status='running',queued=len(pending))
         self.workers=[];affinity=None
+        self.shared_planning=(phase=='plan' and getattr(self.args,'compute_backend','cpu')=='cuda'
+            and self.rebuild_names is None and not getattr(self.args,'rebuild_all',False)
+            and getattr(self.args,'production_root',None) is None)
         if pending:
             if phase=='capture':
                 devices=discover_gpus([int(x) for x in self.args.gpus.split(',')])
@@ -2189,9 +2519,32 @@ class Coordinator:
                         affinity[name]=dict(gpu_uuid=uid)
                     used={value['gpu_uuid'] for value in affinity.values()}
                     self.workers=[Worker(self.args,gpu,self,phase=phase) for gpu in devices if gpu['uuid'] in used]
+            elif self.shared_planning:
+                devices=discover_gpus([int(x) for x in self.args.gpus.split(',')])
+                self.state['gpus']=devices
+                # Keep every selected card available even at the tail: a pinned
+                # retry may become portable after its next scenario redraw.
+                per_device=getattr(self.args,'planning_workers_per_gpu',1)
+                self.workers=[Worker(self.args,gpu,self,phase=phase,
+                    worker_index=replica*len(devices)+index)
+                    for replica in range(min(per_device,len(pending)))
+                    for index,gpu in enumerate(devices)]
             elif getattr(self.args,'compute_backend','cpu')=='cuda':
                 devices=discover_gpus([int(x) for x in self.args.gpus.split(',')])
                 self.state['gpus']=devices;by_uuid={gpu['uuid']:gpu for gpu in devices}
+                if phase=='echo':
+                    ready=[]
+                    for number in pending:
+                        name=f'episode_{number:06d}'
+                        required=self.state.get('echo_resume_bindings',{}).get(name,{}).get('gpu_uuid')
+                        if required is not None and required not in by_uuid:
+                            self.blocked(name,phase,'Existing IQ requires original physical GPU '+required+
+                                '; not currently eligible. IQ preserved; resume when this GPU is available.')
+                            print(json.dumps(dict(event='echo_resume_deferred',episode=name,
+                                required_gpu_uuid=required,reason='original_gpu_unavailable')),flush=True)
+                        else:ready.append(number)
+                    pending=ready
+                    self.state['phase_runs'][phase]['queued']=len(pending)
                 affinity=self.state.setdefault('compute_affinity',{})
                 for number in pending:
                     name=f'episode_{number:06d}'
@@ -2220,8 +2573,12 @@ class Coordinator:
                 count=self.args.planning_workers if phase=='plan' else self.args.echo_workers
                 self.workers=[Worker(self.args,None,self,phase=phase,worker_index=i) for i in range(min(count,len(pending)))]
         self.state['phase_runs'][phase]['worker_count']=len(self.workers)
+        self.state['phase_runs'][phase]['queue_policy']=(
+            'shared_fresh_work_gpu_local_recovery' if self.shared_planning else
+            'frozen_gpu_queues' if affinity is not None else 'shared_queue')
         self.publish()
-        tasks=queue.Queue()
+        tasks=(PlanningTaskQueue(self.planning_task_affinity,[w.gpu['uuid'] for w in self.workers])
+               if self.shared_planning else queue.Queue())
         per_gpu={uid:queue.Queue() for uid in dict.fromkeys(worker.gpu['uuid'] for worker in self.workers)} if affinity is not None else None
         for number in pending:
             target=per_gpu[affinity[f'episode_{number:06d}']['gpu_uuid']] if per_gpu is not None else tasks
@@ -2324,8 +2681,9 @@ class Coordinator:
             if self.state['completed']==self.args.count:
                 self.state['core_complete']=True
                 if self.args.phase=='all':
-                    self.process_echoes()
-                    self.state.update(status='complete',stage='finished',active_phase=None)
+                    self.state.update(status='complete',stage='finished',active_phase=None,
+                        products=['rgb','mixed_iq'],completion_scope='Complete RGB and mixed complex IQ integrity',
+                        processing=dict(status='not_requested',products=[],reason='Dataset construction stops after mixed IQ validation'))
         except BaseException as exc:
             if not self.run_started:
                 if getattr(self.args,'correct_reference_centers',False):
@@ -2336,6 +2694,7 @@ class Coordinator:
             if isinstance(exc,KeyboardInterrupt) and self.primary_worker_error is not None:exc=self.primary_worker_error
             self.stop.set();self.state.update(status='interrupted',error=type(exc).__name__+': '+str(exc),
                 error_type=type(exc).__name__,stage='stopped',active_phase=None)
+            print('[workflow] Stopped: '+self.state['error']+'; status: '+str(self.path),file=sys.stderr,flush=True)
             for phase,run in self.state.get('phase_runs',{}).items():
                 if run.get('status')=='running':run.update(status='interrupted',finished_unix=time.time())
         finally:
@@ -2350,6 +2709,9 @@ class Coordinator:
 
 def validate_published(args):
     """Verify self-contained published data without reviving old source inputs."""
+    import publish_dataset
+    if read(Path(args.data_root)/'protocol.json',{}).get('schema')==publish_dataset.SCHEMA:
+        return publish_dataset.validate(args.data_root,args.start,args.count,args.status)
     import generate_optical_center_dataset as optical
     from PIL import Image
     raw=Path(args.data_root).absolute();check_real_path(raw)
@@ -2392,7 +2754,7 @@ def validate_published(args):
 def pipeline_arguments(arguments):
     result=[];skip=False
     values={'--output-root','--phase','--planning-root','--production-root','--data-root'}
-    switches={'--background','--render-qualified-planning','--status','--validate'}
+    switches={'--background','--render-qualified-planning','--status','--validate','--overwrite'}
     for item in arguments:
         if skip:skip=False;continue
         key=item.split('=',1)[0]
@@ -2419,19 +2781,29 @@ def pipeline_child(command):
 
 
 def run_pipeline(args,arguments):
-    """One command for isolated planning, capture, mixed IQ and FFT barriers."""
+    """One command for isolated planning, capture and mixed-IQ barriers."""
     root=Path(args.output_root).absolute();check_real_path(root);root=root.resolve()
     workspace=SOURCE_ROOT.parents[1]
-    if root==workspace or root.is_relative_to(workspace/'data') or root.is_relative_to(workspace/'code'):
+    if (workspace.is_relative_to(root) or root.is_relative_to(workspace/'data')
+            or root.is_relative_to(workspace/'code') or root.is_relative_to(workspace/'results/BS_echo')):
         raise ValueError('--output-root must be separate from source and the published data')
     if (args.phase!='all' or args.planning_root or args.production_root or args.rebuild_all
             or args.rebuild_failed or args.correct_reference_centers or args.render_qualified_planning
             or args.restart_unfinished_planning or args.validate):
         raise ValueError('--output-root runs the full pipeline; do not combine phase/root/rebuild modes')
     if args.compute_backend!='cuda':raise ValueError('The unified new-data pipeline requires --compute-backend cuda')
+    if args.overwrite and (args.start!=1 or args.count!=1000 or args.observer_reference!='camera_optical_center'):
+        raise ValueError('--overwrite requires all 1000 episodes and camera_optical_center IQ')
+    publication=root/'publication.json'
+    if publication.exists() and not args.overwrite:
+        raise ValueError('This workspace has entered publication; resume with --overwrite')
     common=pipeline_arguments(arguments)
     script=str(Path(__file__).resolve())
     if args.status:
+        if publication.exists():
+            print(json.dumps(read(publication),ensure_ascii=False));return 0
+        if not (root/'planning_workspace.json').exists():
+            print(json.dumps(dict(status='not_started',output_root=str(root),overwrite=args.overwrite)));return 0
         marker='--production-root' if (root/'production_workspace.json').exists() else '--planning-root'
         return subprocess.call([PYTHON,'-u',script,*common,marker,str(root),'--phase','all' if marker=='--production-root' else 'plan','--status'])
     root.parent.mkdir(parents=True,exist_ok=True)
@@ -2443,22 +2815,43 @@ def run_pipeline(args,arguments):
         print(json.dumps(dict(pid=child.pid,log=str(log))));return 0
     with (root.parent/('.'+root.name+'.pipeline.lock')).open('a+') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        if args.overwrite:
+            import publish_dataset
+            if publication.exists():
+                if read(publication)['configuration_sha256']!=batch_digest(prepared_batch_configuration(SOURCE_ROOT)):
+                    raise ValueError('Published replacement configuration changed; use a fresh --output-root with --overwrite')
+                publish_dataset.publish(root,workspace)
+                return 0
         if not (root/'production_workspace.json').exists():
             command=[PYTHON,'-u',script,*common,'--planning-root',str(root),'--phase','plan']
             if read(SOURCE_ROOT/'configs/dataset_config.json',{}).get('render_quality_policy',{}).get('enabled'):
                 command.append('--render-qualified-planning')
             code=pipeline_child(command)
             if code:return code
-        # configure_production_root re-authenticates every plan, capture and
-        # render qualification before allowing any production worker to start.
-        return pipeline_child([PYTHON,'-u',script,*common,'--production-root',str(root),'--phase','all'])
+        # A completed batch goes directly to publication. The publisher still
+        # verifies every episode against its producer proof or full fallback.
+        state = read(root/'reports/production_000001_1000/status.json', {})
+        if (args.overwrite and state.get('status') == 'complete' and state.get('core_complete') is True
+                and state.get('completed') == 1000
+                and all(state.get('phase_counts', {}).get(p, {}).get('passed') == 1000
+                        for p in ('plan', 'capture', 'echo'))):
+            publish_dataset.publish(root, workspace, production_contract(root, resume=True),
+                                    workers=args.validation_workers)
+            return 0
+        # Changed or incomplete episodes continue through their stage checks.
+        code=pipeline_child([PYTHON,'-u',script,*common,'--production-root',str(root),'--phase','all'])
+        if not code and args.overwrite:
+            publish_dataset.publish(root,workspace,production_contract(root,resume=True),
+                                    workers=args.validation_workers)
+        return code
 
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('--start',type=int,default=1);p.add_argument('--count',type=int,default=1000)
     p.add_argument('--phase',choices=('all','plan','capture','echo'),default='all')
-    p.add_argument('--output-root',type=Path,help='New isolated batch: automatically plan, capture, generate mixed IQ, FFT and validate; repeat the same command to resume')
+    p.add_argument('--output-root',type=Path,help='New isolated batch: automatically plan, capture, generate and validate mixed IQ; repeat the same command to resume')
+    p.add_argument('--overwrite',action='store_true',help='Publish the fully validated 1000-episode batch over project data (RGB and mixed IQ); remove old data after commit (shell default)')
     p.add_argument('--validate',action='store_true',help='Read-only full validation of the published optical-center dataset (also the default without a build root)')
     p.add_argument('--data-root',type=Path,default=SOURCE_ROOT.parents[1]/'data',help='Published dataset to validate')
     p.add_argument('--observer-reference',choices=('camera_optical_center','body'),default='camera_optical_center',
@@ -2468,18 +2861,22 @@ def main():
     p.add_argument('--render-qualified-planning',action='store_true',
                    help='New isolated plan workspace only: render every candidate frame before accepting plans, reuse passing RGB in production')
     p.add_argument('--production-root',type=Path,
-                   help='Continue completed isolated plans: capture, mixed IQ and processing; never replan or rewrite planning evidence')
+                   help='Continue completed isolated plans: capture and mixed IQ; never replan or rewrite planning evidence')
     p.add_argument('--planning-workers',type=int,default=12,
                    help='CPU planning worker count; CUDA uses --planning-workers-per-gpu')
     p.add_argument('--echo-workers',type=int,default=2)
+    p.add_argument('--validation-workers',type=int,default=4,
+                   help='CPU threads for read-only per-episode stage checks (default: 4)')
     p.add_argument('--echo-workers-per-gpu',type=int,default=1,choices=(1,2))
     p.add_argument('--echo-validation-workers',type=int,default=2,choices=range(0,9))
     p.add_argument('--echo-write-batch-frames',type=int,default=8,choices=range(1,33))
     p.add_argument('--persistent-echo',action=argparse.BooleanOptionalAction,default=True)
+    p.add_argument('--persistent-planning',action=argparse.BooleanOptionalAction,default=True,
+        help='Reuse one serial planner and readonly map/ground/mesh caches per worker')
     p.add_argument('--planning-workers-per-gpu',type=int,default=1,
-                   help='CUDA planning processes per frozen GPU UUID (1-2); capture/echo remain one per GPU')
+                   help='CUDA planning processes per GPU (1-2); rendered planning requires exactly one')
     p.add_argument('--compute-backend',choices=('cpu','cuda'),default='cuda',
-                   help='CUDA uses frozen GPU queues and --planning-workers-per-gpu; CPU retains worker-count settings')
+                   help='CUDA planning shares fresh tasks across GPUs and pins existing recovery cursors; echo/rebuild retain frozen GPU queues')
     p.add_argument('--gpus',default='0,1,2,3,4,5')
     p.add_argument('--rebuild-failed',default=None,metavar='IDS',
                    help='Explicit comma-separated failed episode IDs; archive and rebuild their full chain in this original job')
@@ -2500,7 +2897,6 @@ def main():
     p.add_argument('--capture-runtime-baseline',type=Path,
                    help='Explicit capture-only source transition after all original plans passed; preserve existing data')
     p.add_argument('--echo-runtime-baseline',type=Path,help='Explicit IO-only echo upgrade preserving existing IQ')
-    p.add_argument('--processing-workers',type=int,default=16,help='CPU workers per FFT/validation/analysis stage, 1-64')
     p.add_argument('--attempts',type=int,default=1000000,
                    help='Absolute geometry-attempt limit; resumed searches continue from their committed checkpoint')
     p.add_argument('--capture-retries',type=int,default=2);p.add_argument('--reserve-gib',type=float,default=150.)
@@ -2517,8 +2913,10 @@ def main():
     p.add_argument('--render-max-fps',type=float,default=120.,help='Bounded capture render cap (1..120), independent of dataset motion')
     p.add_argument('--background',action='store_true');p.add_argument('--status',action='store_true')
     args=p.parse_args()
+    if not 1<=args.validation_workers<=16:p.error('--validation-workers must be between 1 and 16')
     if args.start<1 or args.count<1:p.error('--start and --count must be positive')
     try:
+        if args.overwrite and args.output_root is None:p.error('--overwrite requires --output-root (the shell supplies its default)')
         if args.output_root is not None:return run_pipeline(args,sys.argv[1:])
         legacy=any((args.planning_root,args.production_root,args.rebuild_all,args.rebuild_failed,args.correct_reference_centers))
         if args.validate or not legacy:
@@ -2556,7 +2954,6 @@ def main():
         p.error('--preserve-planning-cursors requires --restart-unfinished-planning')
     if args.planning_restart_baseline is not None and not args.restart_unfinished_planning:
         p.error('--planning-restart-baseline requires --restart-unfinished-planning')
-    if not 1<=args.processing_workers<=64:p.error('Invalid processing worker count')
     if not 1<=args.planning_workers_per_gpu<=2:p.error('CUDA planning workers per GPU must be 1 or 2')
     args.rebuild_failed_ids=None
     if args.rebuild_failed is not None:

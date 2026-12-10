@@ -86,10 +86,10 @@ class FusionDataset(Dataset):
     Current operational TRAIN predictions are in-sample frozen depth outputs,
     not OOF. The detector was also trained on TRAIN; this is recorded explicitly.
     """
-    def __init__(self,query_root,shared_root,visual_root,data_root,splits_path,split='train',window='hann',episodes=None,cache_size=32):
+    def __init__(self,query_root,shared_root,visual_root,data_root,splits_path,split='train',window='rectangular',episodes=None,cache_size=32):
         self.query_root=Path(query_root);self.shared_root=Path(shared_root);self.visual_root=Path(visual_root);self.data_root=Path(data_root)
         self.window=window;self.split=split;self.cache_size=max(0,int(cache_size));self._frames=OrderedDict();self._episodes=OrderedDict()
-        if split not in ('train','validation') or window not in ('hann','rectangular'):raise ValueError('Choose train/validation and one radar window')
+        if split not in ('train','validation') or window not in ('rectangular',):raise ValueError('Choose train/validation and one radar window')
         splits=_read(splits_path)
         if set(splits['splits'])!={'train','validation'}:raise ValueError('Exactly TRAIN and validation are required; no TEST dataset is added')
         if set(splits['splits']['train'])&set(splits['splits']['validation']):raise ValueError('Episode splits overlap')

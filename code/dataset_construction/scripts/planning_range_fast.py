@@ -1,6 +1,6 @@
 """Fast range screening and a versioned partial-range peak acceptance wrapper.
 
-The complex128 Gram/periodic-Hann model is identical to range_separation;
+The complex128 Gram/rectangular model is identical to range_separation;
 batched matrix multiplication changes only the contraction/reduction order.
 Numerically ambiguous frames use the original predictor. Callers must still
 run the original all-frame predictor with the same versioned acceptance rule
@@ -155,8 +155,8 @@ class PlanningRangeScreen:
         self.p = reference.policy(config)
         self.q, self.k, self.ny, self.nz = config['iq_shape']
         self.f = (np.arange(self.k) - self.k // 2) * config['bandwidth_hz'] / self.k
-        self.wr = reference.hann(self.k)
-        self.wt = reference.hann(self.q) ** 2
+        self.wr = np.ones(self.k)
+        self.wt = np.ones(self.q)
         self.pulse_indices = np.arange(self.q)
         self.array_indices = {n: np.arange(n) for n in (self.ny, self.nz)}
         self.nfft = self.k * (self.p or {}).get('range_oversampling', 4)

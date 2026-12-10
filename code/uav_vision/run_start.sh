@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# GPU jobs use every memory/lock-eligible device, regardless of utilization.
+export CGT_GPU_MAX_UTIL=none
+export CGT_GPU_MIN_FREE_GIB=20
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT="$(cd -- "$ROOT/../.." && pwd)"
 cd "$PROJECT/code"

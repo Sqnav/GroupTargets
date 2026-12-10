@@ -139,7 +139,7 @@ def write_report(destination,metrics,scope,config,results,plots=True):
                 lines.append(f"|{window}|{split}|{name}|{s['oracle_top1_credit']['count']}|{percent(s['oracle_top1_credit']['mean'])}|{percent(s['uniform_oracle_credit']['mean'])}|{number(s['expected_abs_depth_error_m']['mean'])}|{number(s['regret_m']['mean'])}|")
     lines+=['','### Episode 级配对 Bootstrap','',
         f"固定随机种子 {config.get('bootstrap_seed',1729)}，重复 {config.get('bootstrap_replicates',1000)} 次，置信度 {percent(config.get('bootstrap_confidence',.95))}。每次整段重采样 episode，段内所有帧和成员保持在一起；统计量采用成员加权的总和/数量比值。", 
-        '两种方法使用同一批成员，报告配对差值。Top1−随机大于 0 更好；MAE−视觉小于 0 更好。Top1 差值以百分数格式展示，表示百分点差，非相对提升比例。区间包含 0 只说明证据不足，不能宣称方法等价。矩形窗和 Hann 窗来自相同回波，分别计算区间，不当成独立样本。','',
+        '两种方法使用同一批成员，报告配对差值。Top1−随机大于 0 更好；MAE−视觉小于 0 更好。Top1 差值以百分数格式展示，表示百分点差，非相对提升比例。区间包含 0 只说明证据不足，不能宣称方法等价。仅统计矩形窗结果，按航迹进行重采样。','',
         '| 窗 | 划分 | 分数 | 有效episode | 配对成员 | Top1−随机 | 区间下限 | 区间上限 | MAE−视觉(m) | 区间下限(m) | 区间上限(m) |',
         '|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|']
     for window,groups in metrics['by_window_and_split'].items():

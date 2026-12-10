@@ -92,7 +92,8 @@ if os.geteuid()==0:command=["runuser","-u","ysq","--"]+command
 with logpath.open("w") as log:
     proc=subprocess.Popen(command,stdin=subprocess.DEVNULL,stdout=log,stderr=subprocess.STDOUT,
                           start_new_session=True,cwd=root)
-record=dict(pid=proc.pid,process_group_id=proc.pid,port=port,command=command,created=time.time(),
+record=dict(pid=proc.pid,process_group_id=proc.pid,start_ticks=start_ticks(proc.pid),owner_uid=identity.pw_uid,
+            port=port,command=command,created=time.time(),
             settings=str(setting),log=str(logpath),ue_log=str(uepath),gpu=int(os.environ.get("CGT_GPU","3")),graphics_adapter=args.graphics_adapter,
             gpu_uuid=os.environ.get("CGT_GPU_UUID","GPU-b598aa7d-d4f8-c01b-4aa7-91c3b59003bb"))
 record['appearance_profile']=appearance.get('profile')

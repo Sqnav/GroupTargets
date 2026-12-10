@@ -42,8 +42,6 @@ class RadarConfig:
                      for s in (self.spacing_y_m, self.spacing_z_m))
 
 
-def _hann(n):
-    return 0.5 - 0.5 * np.cos(2 * np.pi * np.arange(n) / n)
 
 
 def _peaks_2d(power, threshold):
@@ -78,7 +76,7 @@ def detect_iq(iq, config: RadarConfig) -> list[dict]:
         raise ValueError("IQ must contain finite complex calibrated channel samples")
     # Legacy range_doppler convention: centered frequencies, inverse transform in K,
     # FFT in pulse time, positive receding velocity gives negative Doppler.
-    wr, wt = _hann(k), _hann(q)
+    wr, wt = np.ones(k), np.ones(q)
     profiles = np.fft.ifft(np.fft.ifftshift(x * wr[None, :, None, None], axes=1), axis=1) * (k / wr.sum())
     rd = np.fft.fft(profiles * wt[:, None, None, None], axis=0) / wt.sum()
     rd_power = np.mean(np.abs(rd)**2, axis=(2, 3))
@@ -99,7 +97,7 @@ def detect_iq(iq, config: RadarConfig) -> list[dict]:
     uy = np.fft.fftfreq(my, d=dy/wavelength)
     uz = np.fft.fftfreq(mz, d=dz/wavelength)
     valid = uy[:,None]**2 + uz[None,:]**2 < 1 - 1e-6
-    window = np.outer(_hann(ny), _hann(nz))
+    window = np.outer(np.ones(ny), np.ones(nz))
     angle_floor = floor * np.sum(window**2) / window.sum()**2
     candidates = []
     for j, h in _peaks_2d(rd_power, rd_threshold)[:4*config.max_candidates]:

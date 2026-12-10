@@ -11,7 +11,8 @@ import time
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader
+import distributed_training as distributed
+from torch.utils.data import DataLoader, RandomSampler
 from tqdm import tqdm
 
 from ..scripts.common import atomic_json,clean,digest,sha_file
@@ -20,13 +21,15 @@ from .model import LocalizationNetwork
 from .losses import localization_loss
 from .data import FusionDataset,collate_frames
 from .evaluation import prediction_rows,evaluate_rows,compare_models
+from .tensor_cache import prepare_tensor_cache
+from .runtime_compat import resolve_schedule,migrate_checkpoints,equivalent_training_binding
 from ..protocol.calibration import validate_sigma_binding
 
 SCHEMA='group_aware_shared_evidence_localization_v1'
 
 
 def implementation_sha():
-    return digest({str(p.relative_to(MODULE)):sha_file(p)
+    return digest({str(p.relative_to(MODULE)):distributed.source_identity(p,sha_file(p))
         for p in sorted(Path(__file__).parent.glob('*.py'))})
 
 
@@ -47,7 +50,7 @@ def to_device(batch,device):
         for key,value in batch.items()}
 
 
-def raw_model(model):return model.module if isinstance(model,torch.nn.DataParallel) else model
+def raw_model(model):return distributed.unwrap(model)
 
 
 def rng_state():
@@ -57,12 +60,21 @@ def rng_state():
 
 def restore_rng(state):
     random.setstate(state['python']);np.random.set_state(state['numpy']);torch.set_rng_state(state['torch'])
-    if state.get('cuda') is not None and torch.cuda.is_available():torch.cuda.set_rng_state_all(state['cuda'])
+    saved=state.get('cuda')
+    if saved is not None and torch.cuda.is_available():
+        count=torch.cuda.device_count()
+        for index,value in enumerate(saved[:count]):torch.cuda.set_rng_state(value,device=index)
+        if len(saved)!=count:
+            # CPU/Python/NumPy state is preserved. Extra visible devices get a
+            # reproducible initial state; devices absent on resume are ignored.
+            for index in range(len(saved),count):
+                with torch.cuda.device(index):torch.cuda.manual_seed(torch.initial_seed()+index)
+            print(f'[localization] GPU count changed ({len(saved)} -> {count}); restored common GPU RNG states.',flush=True)
 
 
 def checkpoint_load(path,binding,device='cpu'):
     record=torch.load(path,map_location=device,weights_only=False)
-    if record.get('schema')!=SCHEMA or record.get('binding')!=binding:
+    if record.get('schema')!=SCHEMA or not equivalent_training_binding(record.get('binding'),binding):
         raise ValueError('Checkpoint inputs/config/code changed; choose a separate --localization-output: '+str(path))
     return record
 
@@ -75,67 +87,123 @@ def training_complete(directory,binding):
     except (OSError,ValueError,KeyError,TypeError):return False
 
 
+def reset_loader_seed(loader,seed):
+    """Keep the old fresh-loader shuffle order while allowing persistent workers."""
+    loader.generator.manual_seed(int(seed))
+    generator=getattr(loader.sampler,'generator',None)
+    if generator is not None:
+        generator.manual_seed(int(seed))
+        # The original loader shares a generator with RandomSampler and draws
+        # one base seed before iteration. Advance only the separate sampler RNG
+        # so subsequent persistent-worker epochs preserve that exact order.
+        torch.empty((),dtype=torch.int64).random_(generator=generator)
+
+
 def make_loader(dataset,config,train=False,seed=0):
     generator=torch.Generator().manual_seed(seed)
-    return DataLoader(dataset,batch_size=config['batch_size'],shuffle=train,
-        num_workers=config['loader_workers'],collate_fn=collate_frames,generator=generator,
-        pin_memory=torch.cuda.is_available(),persistent_workers=False)
+    workers=0 if getattr(dataset,'tensor_cache',False) else int(config['loader_workers'])
+    sampler=RandomSampler(dataset,generator=torch.Generator()) if train else None
+    loader=DataLoader(dataset,batch_size=config['batch_size'],shuffle=False,sampler=sampler,
+        num_workers=workers,collate_fn=collate_frames,generator=generator,
+        pin_memory=torch.cuda.is_available(),persistent_workers=workers>0)
+    reset_loader_seed(loader,seed)
+    return loader
 
 
-def epoch_pass(model,loader,device,config,optimizer=None,description='Validation'):
+def batch_size_at_epoch(config,epoch):
+    """Epoch is one-based; a shared prefix schedule keeps B1/B2 budgets equal."""
+    result=int(config['batch_size']);previous=0
+    for item in config.get('batch_size_schedule',[]):
+        start=item['start_epoch'];size=item['batch_size']
+        if type(start) is not int or type(size) is not int or start<=previous or size<1:
+            raise ValueError('Invalid batch_size_schedule')
+        if start<=epoch:result=size
+        previous=start
+    return result
+
+
+def epoch_pass(model,loader,device,config,optimizer=None,description='Validation',progress=None):
     training=optimizer is not None;model.train(training)
-    totals=dict(loss=0.,huber=0.,nll=0.,position_huber=0.,squared_position=0.,count=0)
-    with tqdm(loader,desc=description,unit='batch',dynamic_ncols=True,leave=False) as progress:
-        for batch in progress:
+    # Keep reductions on the device. float64 preserves the previous Python
+    # double-precision weighting without synchronizing every scalar each batch.
+    totals=torch.zeros(6,dtype=torch.float64,device=device)
+    names=('loss','huber','nll','position_huber')
+    log_every=max(1,int(config.get('log_every_batches',20)))
+    start=time.monotonic();frame_count=0;last_values=None
+    external_progress=progress is not None
+    context=nullcontext(progress) if external_progress else tqdm(loader,desc=description,unit='batch',dynamic_ncols=True,leave=False,disable=not distributed.primary())
+    with context as bar:
+        for step,batch in enumerate(loader if external_progress else bar,1):
             inputs=to_device(batch['inputs'],device);labels=to_device(batch['labels'],device)
             with torch.enable_grad() if training else torch.inference_mode():
                 output=model(inputs);loss,terms=localization_loss(output,labels,config)
                 count=int(terms['count'])
                 if not torch.isfinite(loss):raise ValueError('Nonfinite localization loss')
-                if training and count:
+                if training:
                     optimizer.zero_grad(set_to_none=True);loss.backward()
                     norm=torch.nn.utils.clip_grad_norm_(model.parameters(),config['gradient_clip_norm'])
                     if not torch.isfinite(norm):raise ValueError('Nonfinite localization gradient')
-                    optimizer.step()
-            totals['count']+=count
-            for key,value in [('loss',loss),*[(key,terms.get(key,0.)) for key in ('huber','nll','position_huber')]]:
-                totals[key]+=float(value)*count
-            valid=labels['matched'].bool() & output['localization_valid'].bool()
-            valid&=torch.isfinite(labels['gt_position']).all(-1)
-            squared=(output['position_3d']-torch.nan_to_num(labels['gt_position'])).square().sum(-1)
-            totals['squared_position']+=float(squared[valid].sum())
-            progress.set_postfix(loss=f"{totals['loss']/max(totals['count'],1):.4f}",
-                huber=f"{totals['huber']/max(totals['count'],1):.4f}",nll=f"{totals['nll']/max(totals['count'],1):.4f}")
-    if not totals['count']:raise ValueError('Selected split contains no valid matched localization targets')
-    return {**{key:totals[key]/totals['count'] for key in ('loss','huber','nll','position_huber')},
-        'position_rmse_m':float(np.sqrt(totals['squared_position']/totals['count'])),'count':totals['count']}
+                    if count:optimizer.step()
+            with torch.no_grad():
+                valid=labels['matched'].bool() & output['localization_valid'].bool()
+                valid&=torch.isfinite(labels['gt_position']).all(-1)
+                squared=(output['position_3d']-torch.nan_to_num(labels['gt_position'])).square().sum(-1)
+                values=torch.stack((loss.detach(),terms['huber'].detach(),terms['nll'].detach(),
+                    terms['position_huber'].detach(),squared[valid].sum())).to(torch.float64)
+                values[:4]*=count;totals[:5]+=values;totals[5]+=count
+            frames=len(batch['metadata']);frame_count+=frames
+            if external_progress:bar.update(frames)
+            if step%log_every==0 or step==len(loader):
+                last_values=totals.cpu().tolist();denominator=max(last_values[5],1)
+                postfix=dict(loss=f'{last_values[0]/denominator:.4f}',
+                    huber=f'{last_values[1]/denominator:.4f}',nll=f'{last_values[2]/denominator:.4f}',
+                    frame_s=f'{frame_count/max(time.monotonic()-start,1e-9):.1f}')
+                if external_progress:postfix={'stage':description,**postfix}
+                bar.set_postfix(**postfix)
+    if last_values is None:last_values=totals.cpu().tolist()
+    if not last_values[5]:raise ValueError('Selected split contains no valid matched localization targets')
+    elapsed=time.monotonic()-start;count=int(last_values[5])
+    return {**{key:last_values[index]/count for index,key in enumerate(names)},
+        'position_rmse_m':float(np.sqrt(last_values[4]/count)),'count':count,
+        'elapsed_s':elapsed,'frames_per_second':frame_count/max(elapsed,1e-9),
+        'frame_count':frame_count,'batch_size':loader.batch_size}
 
 
-def train_variant(variant,train,validation,output,config,binding,device):
+def train_variant(variant,train,validation,output,config,binding,device,progress=None):
+    def report(message):
+        if progress is None:print(message,flush=True)
+        else:progress.write(message)
     directory=Path(output)/variant;binding={**binding,'variant':variant}
     if training_complete(directory,binding):
-        print(f'[localization] {variant}: completed weights verified; reuse.',flush=True)
+        report(f'[localization] {variant}: completed weights verified; reuse.')
         saved=checkpoint_load(directory/'best.pt',binding)
         model=LocalizationNetwork(variant=variant,config=config);model.load_state_dict(saved['model'])
         return model.to(device),binding
     directory.mkdir(parents=True,exist_ok=True);seed_everything(config['seed'])
     model=LocalizationNetwork(variant=variant,config=config).to(device)
     parameter_count=sum(p.numel() for p in model.parameters() if p.requires_grad)
-    if device.type=='cuda' and torch.cuda.device_count()>1:model=torch.nn.DataParallel(model)
+    parallel=config.get('parallel_mode','single')
+    if parallel not in ('single','data_parallel','ddp'):raise ValueError('Invalid parallel_mode')
+    if device.type=='cuda' and torch.cuda.device_count()>1:
+        raise ValueError('Multi-GPU training uses multimodal_fusion.training.run (DDP); legacy train_variant is a single-device reference')
     optimizer=torch.optim.AdamW(model.parameters(),lr=config['learning_rate'],weight_decay=config['weight_decay'])
     history=[];first=0;best=float('inf');last=directory/'last.pt'
     if last.exists():
         record=checkpoint_load(last,binding)
         raw_model(model).load_state_dict(record['model']);optimizer.load_state_dict(record['optimizer'])
         first=record['epoch'];best=record['best_validation_rmse_m'];history=record['history'];restore_rng(record['rng'])
-        print(f'[localization] {variant}: resume epoch {first}/{config["epochs"]}',flush=True)
-    start=time.monotonic()
+        report(f'[localization] {variant}: resume epoch {first}/{config["epochs"]}')
+    start=time.monotonic();train_loaders={}
+    validation_loader=make_loader(validation,config)
     for epoch in range(first,config['epochs']):
-        train_loader=make_loader(train,config,True,config['seed']+epoch)
-        validation_loader=make_loader(validation,config)
-        tr=epoch_pass(model,train_loader,device,config,optimizer,f'{variant} train {epoch+1}/{config["epochs"]}')
-        va=epoch_pass(model,validation_loader,device,config,None,f'{variant} validation {epoch+1}/{config["epochs"]}')
-        row=dict(epoch=epoch+1,train=tr,validation=va);history.append(row)
+        size=batch_size_at_epoch(config,epoch+1)
+        if size not in train_loaders:
+            train_loaders[size]=make_loader(train,{**config,'batch_size':size},True,config['seed']+epoch)
+        train_loader=train_loaders[size];reset_loader_seed(train_loader,config['seed']+epoch)
+        reset_loader_seed(validation_loader,0)
+        tr=epoch_pass(model,train_loader,device,config,optimizer,f'{variant} train {epoch+1}/{config["epochs"]}',progress=progress)
+        va=epoch_pass(model,validation_loader,device,config,None,f'{variant} validation {epoch+1}/{config["epochs"]}',progress=progress)
+        row=dict(epoch=epoch+1,batch_size=size,train=tr,validation=va);history.append(row)
         improved=va['position_rmse_m']<best
         if improved:best=va['position_rmse_m']
         record=dict(schema=SCHEMA,binding=binding,epoch=epoch+1,model=raw_model(model).state_dict(),
@@ -146,9 +214,10 @@ def train_variant(variant,train,validation,output,config,binding,device):
         atomic_json(directory/'history.json',history)
         remaining=(time.monotonic()-start)/(epoch+1-first)*(config['epochs']-epoch-1)
         eta=f'{int(remaining)//3600}:{int(remaining)%3600//60:02d}:{int(remaining)%60:02d}'
-        print(f'{variant} epoch {epoch+1}/{config["epochs"]} loss={tr["loss"]:.4f}, '
+        report(f'{variant} epoch {epoch+1}/{config["epochs"]} loss={tr["loss"]:.4f}, '
             f'huber={tr["huber"]:.4f}, nll={tr["nll"]:.4f}, val_loss={va["loss"]:.4f}, '
-            f'val_3D_RMSE={va["position_rmse_m"]:.4f}m, ETA={eta}',flush=True)
+            f'val_3D_RMSE={va["position_rmse_m"]:.4f}m, batch={size}, '
+            f'train={tr["frames_per_second"]:.1f}frame/s, ETA={eta}')
     saved=checkpoint_load(directory/'best.pt',binding)
     raw_model(model).load_state_dict(saved['model'])
     plot_history(directory,history)
@@ -261,7 +330,8 @@ def write_report(output,metrics,config,binding):
         '训练、验证按 episode 划分，沿用前 800 / 后 200 段；没有新增 TEST。当前 TRAIN 冻结预测含视觉训练内样本，不宣称完整视觉链 OOF。',
         'σ 候选尺度由兼容 TRAIN 深度头 OOF 校准；检测器本身不是 OOF。融合输出 σ 尚未进行独立覆盖率校准。',
         '未验收 Doppler 时不使用窄速度先验或径向速度监督；40 维频谱仅作实测形状特征。',
-        f'每模型训练 {config["epochs"]} 轮，batch={config["batch_size"]}，seed={config["seed"]}。',
+        f'每模型训练 {config["epochs"]} 轮，最终 batch={config["batch_size"]}，seed={config["seed"]}。',
+        f'两模型相同 batch 计划：{config.get("batch_size_schedule", "全程固定")}。缓存和调度优化保留原模型、损失与匹配方式。',
         f'来源与配置 SHA：`{digest(binding)}`。','',
         '指标与群体规模/可见率分组、episode 配对 Bootstrap 见 metrics.json；逐模型 validation_metrics.json 保存独立指标。',
         '三维误差统计以匹配成功且有效的预测为分母；全 GT 成功率将漏检和无效定位计作失败。两个模型的配对比较使用相同帧/成员。',
@@ -295,19 +365,56 @@ def accepted_protocol(path):
 
 def load_config(args):
     config=json.loads(Path(args.localization_config).read_text())
-    for name in ('epochs','batch_size','learning_rate','loader_workers'):
+    for name in ('epochs','batch_size','learning_rate','loader_workers','tensor_cache_workers','parallel_mode','log_every_batches'):
         value=getattr(args,name,None)
         if value is not None:config[name]=value
     for key in ('epochs','batch_size','hidden_dim','bootstrap_replicates'):
         if type(config[key]) is not int or config[key]<1:raise ValueError('Expected positive integer '+key)
     if type(config['loader_workers']) is not int or config['loader_workers']<0:raise ValueError('Invalid loader_workers')
+    for key,default in (('tensor_cache_workers',8),('log_every_batches',20)):
+        config.setdefault(key,default)
+        if type(config[key]) is not int or config[key]<1:raise ValueError('Expected positive integer '+key)
+    config.setdefault('tensor_cache',True);config.setdefault('parallel_mode','single')
+    if type(config['tensor_cache']) is not bool:raise ValueError('tensor_cache must be boolean')
+    if config['parallel_mode'] not in ('single','data_parallel','ddp'):raise ValueError('Invalid parallel_mode')
     for key in ('learning_rate','gradient_clip_norm','sigma_floor_m','max_residual_m'):
         if not np.isfinite(config[key]) or config[key]<=0:raise ValueError('Expected positive '+key)
     return config
 
 
+def training_progress_counts(output,binding,datasets,config):
+    frames_per_epoch=len(datasets['train'])+len(datasets['validation'])
+    completed=0
+    for variant in ('B1','B2'):
+        path=Path(output)/variant/'last.pt'
+        if path.is_file():
+            record=checkpoint_load(path,{**binding,'variant':variant})
+            epoch=int(record['epoch'])
+            if not 0<=epoch<=config['epochs']:raise ValueError('Invalid completed epoch for total progress')
+            completed+=epoch*frames_per_epoch
+    return 2*config['epochs']*frames_per_epoch,completed
+
+
 def run(args):
+    output=Path(args.localization_output).resolve()
+    for source in (args.output,args.shared_output,args.visual_root,args.data_root):
+        if output.is_relative_to(Path(source).resolve()) or Path(source).resolve().is_relative_to(output):
+            raise ValueError('Localization output must be separate from its sources')
+    if args.check_only:
+        if not (output/'complete.json').is_file():
+            print('[localization] Missing completion marker; skip expensive input scan.',flush=True)
+            return 1
+        return _run_locked(args)
+    output.mkdir(parents=True,exist_ok=True)
+    with (output/'.localization.lock').open('a+b') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:raise ValueError('Localization output is occupied by another process') from None
+        return _run_locked(args)
+
+
+def _run_locked(args):
     config=load_config(args);output=Path(args.localization_output).resolve()
+    config=resolve_schedule(output,config)
     for source in (args.output,args.shared_output,args.visual_root,args.data_root):
         if output.is_relative_to(Path(source).resolve()) or Path(source).resolve().is_relative_to(output):
             raise ValueError('Localization output must be separate from its sources')
@@ -330,6 +437,7 @@ def run(args):
     for split in ('train','validation'):
         episodes=splits['splits'][split]
         if args.max_episodes_per_split is not None:episodes=episodes[:args.max_episodes_per_split]
+        print(f'[training] Checking frozen {split} sources once before tensor-cache reuse/build...',flush=True)
         datasets[split]=FusionDataset(args.output,args.shared_output,args.visual_root,args.data_root,args.splits,
             split=split,window=args.window,episodes=episodes)
         if not len(datasets[split]):raise ValueError('Empty '+split+' localization data')
@@ -346,18 +454,28 @@ def run(args):
     if args.check_only:
         valid=done();print('[localization] '+('All outputs verified' if valid else 'Missing or stale outputs'),flush=True);return 0 if valid else 1
     if done():print('[localization] B1/B2 and comparison outputs verified; skip.',flush=True);return 0
-    output.mkdir(parents=True,exist_ok=True)
-    with (output/'.localization.lock').open('a+b') as lock:
-        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError:raise ValueError('Localization output is occupied by another process') from None
-        if args.device=='cuda' and not torch.cuda.is_available():raise ValueError('CUDA requested but unavailable; use --device cpu for a small verification')
+    if args.device=='cuda' and not torch.cuda.is_available():raise ValueError('CUDA requested but unavailable; use --device cpu for a small verification')
+    # Prepare CPU shards before CUDA initialization, then release original datasets.
+    if config['tensor_cache']:
+        for split in ('train','validation'):
+            datasets[split]=prepare_tensor_cache(datasets[split],output/'training_cache'/'tensors',
+                workers=config['tensor_cache_workers'])
+    migrate_checkpoints(output,binding,atomic_torch)
+    print(f'[training] parallel={config["parallel_mode"]}, global batch={config["batch_size"]}, '
+          f'tensor_cache={config["tensor_cache"]}, log_every={config["log_every_batches"]}',flush=True)
+    if config.get('batch_size_schedule'):
+        print('[training] B1/B2 shared batch schedule: '+json.dumps(config['batch_size_schedule']),flush=True)
+    with nullcontext():
         device=torch.device(args.device)
         atomic_json(output/'run_config.json',dict(binding=binding,device=str(device),gpu_count=torch.cuda.device_count() if device.type=='cuda' else 0))
         models={}
-        for variant in ('B1','B2'):
-            model,_=train_variant(variant,datasets['train'],datasets['validation'],output,config,binding,device)
-            # Keep one small model per variant for paired validation; no front end is loaded.
-            models[variant]=model
+        total_frames,completed_frames=training_progress_counts(output,binding,datasets,config)
+        with tqdm(total=total_frames,initial=completed_frames,desc='B1+B2 总训练进度',unit='frame',
+                  dynamic_ncols=True,mininterval=.5) as progress:
+            for variant in ('B1','B2'):
+                model,_=train_variant(variant,datasets['train'],datasets['validation'],output,config,binding,device,progress=progress)
+                # Keep one small model per variant for paired validation; no front end is loaded.
+                models[variant]=model
         metrics=evaluate_models(models,datasets['validation'],output,config,device)
         export_train_predictions(models,datasets['train'],output,config,device)
         write_report(output,metrics,config,binding)
@@ -374,26 +492,15 @@ def run(args):
 
 
 def main(argv=None):
-    p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--localization-config',default=str(MODULE/'configs/localization.json'))
-    p.add_argument('--localization-output',default=str(PROJECT/'results/joint_processing/localization'))
-    p.add_argument('--output',default=str(PROJECT/'results/joint_processing/radar_queries'))
-    p.add_argument('--shared-output',default=str(PROJECT/'results/joint_processing/shared_evidence'))
-    p.add_argument('--visual-root',default=str(PROJECT/'results/uav_vision'))
-    p.add_argument('--data-root',default=str(PROJECT/'data'))
-    p.add_argument('--splits',default=str(PROJECT/'code/uav_vision/configs/dataset_split.json'))
-    p.add_argument('--frozen-input-manifest',default=str(PROJECT/'results/joint_processing/input_protocol/manifest.json'))
-    p.add_argument('--window',choices=('rectangular','hann'),default='hann',help='One processing view, not duplicated rectangular/Hann samples')
-    p.add_argument('--epochs',type=int);p.add_argument('--batch-size',type=int);p.add_argument('--learning-rate',type=float)
-    p.add_argument('--loader-workers',type=int);p.add_argument('--max-episodes-per-split',type=int)
-    p.add_argument('--device',choices=('cpu','cuda'),default='cuda')
-    p.add_argument('--gpus',help='Accepted resource-launcher GPU UUIDs; CUDA_VISIBLE_DEVICES controls physical selection')
-    p.add_argument('--check-only',action='store_true')
-    args=p.parse_args(argv)
-    if args.max_episodes_per_split is not None and args.max_episodes_per_split<1:p.error('max-episodes-per-split must be positive')
-    try:return run(args)
-    except (OSError,ValueError,KeyError,TypeError) as error:
-        print('[localization] Error: '+str(error),file=sys.stderr,flush=True);return 2
+    # The legacy command remains an alias; all multi-GPU training uses DDP.
+    from ..training.run import main as ddp_main
+    arguments=list(sys.argv[1:] if argv is None else argv)
+    for index,value in enumerate(arguments):
+        if value=='--parallel-mode=data_parallel':arguments[index]='--parallel-mode=ddp'
+        elif value=='data_parallel' and index and arguments[index-1]=='--parallel-mode':arguments[index]='ddp'
+    if not any(x=='--parallel-mode' or x.startswith('--parallel-mode=') for x in arguments):
+        arguments+=['--parallel-mode','ddp']
+    return ddp_main(arguments)
 
 
 if __name__=='__main__':raise SystemExit(main())

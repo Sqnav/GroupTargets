@@ -4,6 +4,7 @@ import fcntl
 import json
 from pathlib import Path
 import numpy as np
+import distributed_training as distributed
 from ..scripts.common import atomic_json,digest,sha_file
 from ..scripts.query_radar import PROJECT
 from .calibration import fit_scale
@@ -34,7 +35,7 @@ def plan(visual_root, splits_path, epochs, folds):
     binding=dict(checkpoint_sha=frozen['checkpoint_sha'],detector_sha=frozen['detector_sha'],
         protocol_sha256=frozen['protocol_sha256'],sources=sources,epochs=epochs,folds=folds,
         split_manifest_file=str(Path(splits_path).resolve()),split_manifest_digest=digest(splits),
-        implementation_sha256=digest({str(p):sha_file(p) for p in (Path(__file__),Path(__file__).with_name('calibration.py'),PROJECT/'code/uav_vision/scripts/model.py')}))
+        implementation_sha256=digest({str(p):distributed.source_identity(p,sha_file(p)) for p in (Path(__file__),Path(__file__).with_name('calibration.py'),PROJECT/'code/uav_vision/scripts/model.py')}))
     return binding,baseline,train,splits
 
 
@@ -51,6 +52,15 @@ def run(args):
     out=Path(args.sigma_output)
     if reusable(out,binding):print('[sigma] Compatible TRAIN OOF calibration verified; reused.',flush=True);return 0
     if args.check_only:return 1
+    out.mkdir(parents=True,exist_ok=True)
+    with (out/'.sigma.lock').open('a+b') as lock:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:raise ValueError('TRAIN OOF calibration is already running') from None
+        if distributed.launch(__name__,'_run_folds',(args,binding,baseline,train,splits),device=args.device):return 0
+        return _run_folds(args,binding,baseline,train,splits)
+
+
+def _run_folds(args,binding,baseline,train,splits):
     import torch
     from torch.utils.data import TensorDataset,DataLoader
     from tqdm import tqdm
@@ -58,71 +68,74 @@ def run(args):
     from uav_vision.scripts.phase15.oof import folds
     from uav_vision.scripts.model import DepthHead,loss_terms
     from uav_vision.scripts.features import atomic_torch
-    out.mkdir(parents=True,exist_ok=True)
-    with (out/'.sigma.lock').open('a+b') as lock:
-        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-        except BlockingIOError:raise ValueError('TRAIN OOF calibration is already running') from None
-        store=FeatureStore(baseline)
-        if store.splits!=splits['splits'] or store.detector_sha!=binding['detector_sha']:raise ValueError('OOF feature split/detector differs from frozen inputs')
-        device=torch.device(args.device)
-        if device.type=='cuda' and not torch.cuda.is_available():raise ValueError('CUDA unavailable; choose --device cpu')
-        torch.set_num_threads(2);errors=[];sigma=[];artifacts={};receipt_sources={}
-        with tqdm(total=args.oof_folds*args.oof_epochs,desc='TRAIN OOF sigma',unit='epoch',dynamic_ncols=True) as progress:
-            for fold,heldout in enumerate(folds(train,args.oof_folds)):
-                fit=sorted(set(train)-set(heldout));foldbinding=dict(global_binding_sha256=digest(binding),heldout=heldout,fit=fit)
-                folder=out/f'fold_{fold}';folder.mkdir(exist_ok=True);checkpoint=folder/'last.pt';pred=folder/'heldout.npz';complete=folder/'complete.json'
-                if complete.exists():
-                    try:
-                        state=json.loads(complete.read_text())
-                        valid=state.get('binding')==foldbinding and sha_file(checkpoint)==state['checkpoint_sha256'] and sha_file(pred)==state['prediction_sha256']
-                    except (OSError,ValueError,KeyError):valid=False
-                    if valid:
-                        with np.load(pred,allow_pickle=False) as data:errors.extend(data['error']);sigma.extend(data['sigma'])
-                        for p in (checkpoint,pred,complete):artifacts[str(p.relative_to(out))]=sha_file(p)
-                        progress.update(args.oof_epochs);continue
-                seed=store.config['seed']+fold;torch.manual_seed(seed)
-                head=DepthHead(store.config['sigma_floor_m']).to(device)
-                model=torch.nn.DataParallel(head) if device.type=='cuda' and torch.cuda.device_count()>1 else head
-                optimizer=torch.optim.AdamW(head.parameters(),lr=store.config['learning_rate'],weight_decay=store.config['weight_decay'])
-                start=0
-                if checkpoint.exists():
-                    import pickle
-                    try:saved=torch.load(checkpoint,map_location=device,weights_only=False)
-                    except (OSError,RuntimeError,EOFError,pickle.UnpicklingError):saved={}
-                    if saved.get('binding')==foldbinding:
-                        head.load_state_dict(saved['model']);optimizer.load_state_dict(saved['optimizer']);start=saved['epoch']
-                        progress.update(start)
-                data=store.tensors(fit);held=store.tensors(heldout)
-                dataset=TensorDataset(data['roi'],data['geometry'],data['rho'])
-                for epoch in range(start,args.oof_epochs):
-                    generator=torch.Generator().manual_seed(seed+epoch)
-                    loader=DataLoader(dataset,batch_size=512,shuffle=True,generator=generator,num_workers=0)
-                    model.train();total=count=0
-                    for roi,geo,target in loader:
-                        optimizer.zero_grad(set_to_none=True);mu,std=model(roi.to(device),geo.to(device))
-                        loss,_,_=loss_terms(mu,std,target.to(device),store.config)
-                        if not torch.isfinite(loss):raise ValueError('Nonfinite OOF loss')
-                        loss.backward();torch.nn.utils.clip_grad_norm_(head.parameters(),5.);optimizer.step()
-                        total+=float(loss.detach())*len(target);count+=len(target)
-                    atomic_torch(checkpoint,dict(binding=foldbinding,model=head.state_dict(),optimizer=optimizer.state_dict(),epoch=epoch+1))
-                    progress.update(1);progress.set_postfix(fold=f'{fold+1}/{args.oof_folds}',loss=f'{total/max(count,1):.4f}')
+    out=Path(args.sigma_output)
+    store=FeatureStore(baseline)
+    if store.splits!=splits['splits'] or store.detector_sha!=binding['detector_sha']:raise ValueError('OOF feature split/detector differs from frozen inputs')
+    device=distributed.device_for(args.device)
+    if device.type=='cuda' and not torch.cuda.is_available():raise ValueError('CUDA unavailable; choose --device cpu')
+    torch.set_num_threads(2);errors=[];sigma=[];artifacts={};receipt_sources={}
+    with tqdm(total=args.oof_folds*args.oof_epochs,desc='TRAIN OOF sigma',unit='epoch',dynamic_ncols=True,disable=not distributed.primary()) as progress:
+        for fold,heldout in enumerate(folds(train,args.oof_folds)):
+            fit=sorted(set(train)-set(heldout));foldbinding=dict(global_binding_sha256=digest(binding),heldout=heldout,fit=fit)
+            folder=out/f'fold_{fold}';folder.mkdir(exist_ok=True);checkpoint=folder/'last.pt';pred=folder/'heldout.npz';complete=folder/'complete.json'
+            if complete.exists():
+                try:
+                    state=json.loads(complete.read_text())
+                    valid=state.get('binding')==foldbinding and sha_file(checkpoint)==state['checkpoint_sha256'] and sha_file(pred)==state['prediction_sha256']
+                except (OSError,ValueError,KeyError):valid=False
+                if valid:
+                    with np.load(pred,allow_pickle=False) as data:errors.extend(data['error']);sigma.extend(data['sigma'])
+                    for p in (checkpoint,pred,complete):artifacts[str(p.relative_to(out))]=sha_file(p)
+                    progress.update(args.oof_epochs);continue
+            seed=store.config['seed']+fold;torch.manual_seed(seed)
+            head=DepthHead(store.config['sigma_floor_m']).to(device)
+            model=distributed.wrap(head,device)
+            optimizer=torch.optim.AdamW(head.parameters(),lr=store.config['learning_rate'],weight_decay=store.config['weight_decay'])
+            start=0
+            if checkpoint.exists():
+                import pickle
+                try:saved=torch.load(checkpoint,map_location=device,weights_only=False)
+                except (OSError,RuntimeError,EOFError,pickle.UnpicklingError):saved={}
+                if saved.get('binding')==foldbinding:
+                    head.load_state_dict(saved['model']);optimizer.load_state_dict(saved['optimizer']);start=saved['epoch']
+                    progress.update(start)
+            data=store.tensors(fit);held=store.tensors(heldout)
+            dataset=TensorDataset(data['roi'],data['geometry'],data['rho'])
+            for epoch in range(start,args.oof_epochs):
+                generator=torch.Generator().manual_seed(seed+epoch)
+                loader=DataLoader(dataset,batch_size=512,shuffle=True,generator=generator,num_workers=0)
+                model.train();total=count=0
+                for roi,geo,target in loader:
+                    optimizer.zero_grad(set_to_none=True);mu,std=model(roi.to(device),geo.to(device))
+                    loss,_,_=loss_terms(mu,std,target.to(device),store.config)
+                    if not torch.isfinite(loss):raise ValueError('Nonfinite OOF loss')
+                    loss.backward();torch.nn.utils.clip_grad_norm_(head.parameters(),5.);optimizer.step()
+                    total+=float(loss.detach())*len(target);count+=len(target)
+                if distributed.primary():atomic_torch(checkpoint,dict(binding=foldbinding,model=head.state_dict(),optimizer=optimizer.state_dict(),epoch=epoch+1,execution=distributed.execution_record()))
+                distributed.barrier()
+                progress.update(1);progress.set_postfix(fold=f'{fold+1}/{args.oof_folds}',loss=f'{total/max(count,1):.4f}')
+            if distributed.primary():
                 head.eval().requires_grad_(False);mu,std=predict(head,held,device)
                 error=held['rho'].numpy()-mu
                 from ..artifacts import atomic_npz
                 atomic_npz(pred,dict(error=error,sigma=std))
                 atomic_json(complete,dict(binding=foldbinding,checkpoint_sha256=sha_file(checkpoint),prediction_sha256=sha_file(pred),fit_episode_ids=fit,heldout_episode_ids=heldout))
-                errors.extend(error);sigma.extend(std)
-                for p in (checkpoint,pred,complete):artifacts[str(p.relative_to(out))]=sha_file(p)
-                del model,head,optimizer,data,held,dataset
-        calibration=fit_scale(errors,sigma,train,train,splits['splits']['validation'])
-        calibration.update({k:binding[k] for k in ('checkpoint_sha','detector_sha','protocol_sha256','split_manifest_file','split_manifest_digest')})
-        receipt_sources.update(binding['sources'])
-        receipt_sources.update({str((out/name).resolve()):sha for name,sha in artifacts.items()})
-        calibration.update(sources=receipt_sources,GT_used_for_fit_only=True,OOF_scope='depth head conditional on fixed TRAIN-trained detector; not full visual chain OOF')
-        calibration['content_sha256']=digest(calibration);atomic_json(out/'sigma_calibration.json',calibration)
-        artifacts['sigma_calibration.json']=sha_file(out/'sigma_calibration.json')
-        atomic_json(out/'complete.json',dict(status='complete',binding=binding,artifacts_sha256=artifacts))
-        print(f'[sigma] TRAIN-only OOF scale={calibration["scale"]:.6f}; original visual model unchanged.',flush=True)
+            distributed.barrier()
+            with np.load(pred,allow_pickle=False) as values:error=values['error'];std=values['sigma']
+            errors.extend(error);sigma.extend(std)
+            for p in (checkpoint,pred,complete):artifacts[str(p.relative_to(out))]=sha_file(p)
+            del model,head,optimizer,data,held,dataset
+    if not distributed.primary():distributed.barrier();return 0
+    calibration=fit_scale(errors,sigma,train,train,splits['splits']['validation'])
+    calibration.update({k:binding[k] for k in ('checkpoint_sha','detector_sha','protocol_sha256','split_manifest_file','split_manifest_digest')})
+    receipt_sources.update(binding['sources'])
+    receipt_sources.update({str((out/name).resolve()):sha for name,sha in artifacts.items()})
+    calibration.update(sources=receipt_sources,GT_used_for_fit_only=True,OOF_scope='depth head conditional on fixed TRAIN-trained detector; not full visual chain OOF')
+    calibration['content_sha256']=digest(calibration);atomic_json(out/'sigma_calibration.json',calibration)
+    artifacts['sigma_calibration.json']=sha_file(out/'sigma_calibration.json')
+    atomic_json(out/'complete.json',dict(status='complete',binding=binding,artifacts_sha256=artifacts))
+    print(f'[sigma] TRAIN-only OOF scale={calibration["scale"]:.6f}; original visual model unchanged.',flush=True)
+    distributed.barrier()
     return 0
 
 

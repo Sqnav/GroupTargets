@@ -31,25 +31,38 @@ def coverage_policy(dataset_config):
     value=dataset_config.get('sampling_coverage')
     if value is None:return None
     if (dataset_config.get('motion_policy_version') not in ('clear_approach_v4','expert_follow_v1') or
-            not isinstance(value,dict) or value.get('version')!='balanced_scene_cells_v1' or
+            not isinstance(value,dict) or value.get('version') not in ('balanced_scene_cells_v1','balanced_fixed_formation_cells_v2') or
             type(value.get('max_scene_draws')) is not int or not 1<=value['max_scene_draws']<=1000):
         raise ValueError('Invalid bounded balanced-scene coverage policy')
+    from formation_counts import FIXED_COUNT_POLICY,formation_member_choices
+    fixed=dataset_config.get('group_size_policy')==FIXED_COUNT_POLICY
+    if fixed!=(value['version']=='balanced_fixed_formation_cells_v2'):
+        raise ValueError('Coverage version differs from the formation cardinality policy')
+    if fixed:
+        choices=formation_member_choices(dataset_config)
+        if value.get('member_counts')!=sorted({v[0] for v in choices.values()}):
+            raise ValueError('Coverage member counts differ from the fixed formation counts')
     return copy.deepcopy(value)
 
 
 def assignment_for_episode(episode,start,count,origin_seed,dataset_config):
     """Reproducible marginal quotas; assignment never follows easy successes."""
-    if coverage_policy(dataset_config) is None:return None
-    from formation_counts import STRUCTURES
+    coverage=coverage_policy(dataset_config)
+    if coverage is None:return None
+    from formation_counts import formation_member_choices,FIXED_COUNT_POLICY
+    choices=formation_member_choices(dataset_config);structures=tuple(choices)
     from uav_assets import ASSET_IDS
     number=int(episode.rsplit('_',1)[-1]);slot=number-int(start)
     if type(count) is not int or count<1 or not 0<=slot<count:
         raise ValueError('Episode lies outside the frozen coverage batch')
     if type(origin_seed) is not int:raise ValueError('A coverage slot needs its original integer seed')
-    return dict(version='balanced_scene_cells_v1',slot_index=slot,batch_start=int(start),batch_count=count,
-        formation_type=STRUCTURES[slot%len(STRUCTURES)],
-        asset_id=ASSET_IDS[(slot//len(STRUCTURES)+7*(slot%len(STRUCTURES)))%len(ASSET_IDS)],
-        member_count=5+(slot//10+slot//200)%6,
+    kind=structures[slot%len(structures)]
+    members=(choices[kind][0] if dataset_config.get('group_size_policy')==FIXED_COUNT_POLICY else
+             5+(slot//len(structures)+slot//(20*len(structures)))%6)
+    return dict(version=coverage['version'],slot_index=slot,batch_start=int(start),batch_count=count,
+        formation_type=kind,
+        asset_id=ASSET_IDS[(slot//len(structures)+7*(slot%len(structures)))%len(ASSET_IDS)],
+        member_count=members,
         range_bin=slot%3,view_bin=(slot//3)%3,off_axis_bin=(slot//9)%3,
         scene_family_id='scene_'+hashlib.sha256(('rvwm_scene_family_v1:'+str(origin_seed)).encode()).hexdigest()[:24])
 
@@ -82,7 +95,7 @@ def coverage_summary(episodes,start,count,dataset_config):
                 if complete_ok:complete[key][str(actual[key])]+=1
         if not complete_ok or actual is None:unfilled.append(name)
         if row.get('coverage_status')=='unfilled_after_bounded_search':failed.append(name)
-    return dict(version='balanced_scene_cells_v1',target={k:dict(v) for k,v in target.items()},
+    return dict(version=coverage_policy(dataset_config)['version'],target={k:dict(v) for k,v in target.items()},
         planned={k:dict(v) for k,v in planned.items()},completed={k:dict(v) for k,v in complete.items()},
         unfilled_episodes=unfilled,bounded_search_exhausted_episodes=failed,
         quotas_satisfied=not unfilled,interpretation='Counts refer to accepted slots, not just uniform proposals; failed cells remain unfilled')

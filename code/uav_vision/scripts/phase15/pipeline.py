@@ -1,9 +1,7 @@
 """Phase 1.5: frozen DEV acceptance, conditional TRAIN OOF, deterministic group states."""
 import argparse
-from concurrent.futures import ProcessPoolExecutor
 import fcntl
 import json
-import multiprocessing
 import os
 from pathlib import Path
 
@@ -24,6 +22,7 @@ from ...src.rvloc.group_joint.group.contracts import Members,localization_covari
 from ...src.rvloc.group_joint.group.group_state import group_state
 from ...src.rvloc.group_joint.group.relation_graph import relation_graph
 from uav_vision.scripts.dinov3_detector import sha256
+from distributed_training import source_identity
 
 PROJECT=Path(__file__).resolve().parents[4]
 PACKAGE=Path(__file__).resolve().parents[2]
@@ -32,7 +31,7 @@ PACKAGE=Path(__file__).resolve().parents[2]
 def source_hashes():
     paths=list((PACKAGE/'scripts/phase15').glob('*.py'))+list((PACKAGE/'src').rglob('*.py'))
     paths += [PACKAGE/'scripts/model.py',PACKAGE/'scripts/geometry.py',PACKAGE/'scripts/features.py',PACKAGE/'scripts/association.py',PACKAGE/'scripts/tracking.py',PACKAGE/'scripts/temporal_filter.py']
-    return {source_name(p,PROJECT):phase_source_sha(p) for p in sorted(paths)}
+    return {source_name(p,PROJECT):source_identity(p,phase_source_sha(p)) for p in sorted(paths)}
 
 
 def export_episode(store,name,model,device,calibration,checkpoint,output,audit,progress,mode):
@@ -239,12 +238,9 @@ def main(argv=None):
             atomic_json(output/'acceptance.json',clean(acceptance))
             if not args.dev_only:
                 jobs=[(str(output/'oof'/f'fold_{i}.pt'),names) for i,names in enumerate(fold_names)]
-                devices=['cpu'] if args.device=='cpu' else [f'cuda:{i}' for i in range(min(torch.cuda.device_count(),len(jobs)))]
-                if len(devices)==1:fold_worker(str(args.baseline),jobs,train_names,args.oof_epochs,devices[0])
-                else:
-                    with ProcessPoolExecutor(max_workers=len(devices),mp_context=multiprocessing.get_context('spawn')) as pool:
-                        futures=[pool.submit(fold_worker,str(args.baseline),jobs[i::len(devices)],train_names,args.oof_epochs,d) for i,d in enumerate(devices)]
-                        for future in futures:future.result()
+                # Each held-out fold uses all leased GPUs through DDP. Folds stay
+                # sequential so they never compete for the same GPU allocation.
+                fold_worker(str(args.baseline),jobs,train_names,args.oof_epochs,'cpu' if args.device=='cpu' else 'cuda:0')
                 del model
                 total=sum(store.protocol['episodes'][name]['frames'] for name in train_names)
                 with tqdm(total=total,desc='TRAIN OOF observations + group state',unit='frame',dynamic_ncols=True) as progress:

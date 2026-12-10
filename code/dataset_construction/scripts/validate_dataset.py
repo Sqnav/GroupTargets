@@ -141,8 +141,10 @@ def direct_pose_frame_errors(frame, metadata, image_wh, target_count):
     if not np.isfinite(minimum_bbox) or minimum_bbox < 0:
         raise ValueError("min_target_bbox_size_px must be finite and nonnegative")
     tracking_start_frame = metadata["tracking_start_frame"]
-    if isinstance(tracking_start_frame, bool) or not isinstance(tracking_start_frame, int) or tracking_start_frame < 1:
-        raise ValueError("tracking_start_frame must be a positive integer")
+    from plan_validation import is_fixed_speed_track
+    if (isinstance(tracking_start_frame, bool) or not isinstance(tracking_start_frame, int)
+            or tracking_start_frame < (0 if is_fixed_speed_track(metadata) else 1)):
+        raise ValueError("tracking_start_frame is invalid for the trajectory mode")
     if not np.isfinite(margin) or margin < 8 or minimum_pixels < 4:
         raise ValueError("Direct-pose FOV margin must be >=8px and visibility threshold >=4px")
     required_phase = "track" if int(frame["frame_idx"]) >= tracking_start_frame else "approach"
@@ -512,7 +514,7 @@ def render_quality_evidence_errors(metadata,frames,episode):
     Segmentation is deliberately not retained. This checks the source-bound
     capture certificate; it does not claim to recompute masks from RGB alone.
     """
-    from group_visibility import render_quality_policy,render_quality_policy_digest
+    from group_visibility import render_quality_policy,render_quality_policy_digest,RENDER_MEASUREMENT_VERSION
     issues=[]
     try:
         policy=render_quality_policy(metadata)
@@ -532,6 +534,9 @@ def render_quality_evidence_errors(metadata,frames,episode):
         digest=render_quality_policy_digest(policy)
         for row in frames:
             evidence=row.get('render_quality',{})
+            measurement=evidence.get('measurement_version')
+            if measurement not in (None,RENDER_MEASUREMENT_VERSION):
+                raise ValueError('Unknown render-quality measurement version')
             if (evidence.get('accepted') is not True or evidence.get('policy_sha256')!=digest
                     or len(evidence.get('targets',[]))!=metadata['group_size']
                     or evidence.get('failed_instance_ids')!=[] or evidence.get('calibrated') is not False
@@ -555,6 +560,15 @@ def render_quality_evidence_errors(metadata,frames,episode):
                     raise ValueError('Accepted render metrics are below their frozen thresholds')
                 if any(not np.isfinite(target[key]) or not 0<=target[key]<=policy[limit] for key,limit in maximums.items()):
                     raise ValueError('Accepted render exposure metrics violate their frozen thresholds')
+                if measurement==RENDER_MEASUREMENT_VERSION:
+                    outer=target['outer_boundary_pixels'];supported=target['outer_boundary_supported_pixels']
+                    all_supported=target['boundary_supported_pixels'];total=target['boundary_pixels']
+                    if (any(type(v) is not int for v in (outer,supported,all_supported,total))
+                            or not policy['minimum_boundary_pixels']<=supported<=outer<=total
+                            or not supported<=all_supported<=total
+                            or not np.isclose(target['boundary_coverage'],supported/outer,rtol=0,atol=1e-12)
+                            or not np.isclose(target['all_boundary_coverage'],all_supported/total,rtol=0,atol=1e-12)):
+                        raise ValueError('External silhouette support certificate is inconsistent')
             if evidence.get('rgb_sha256')!=hashlib.sha256(relative_file(episode,row['rgb_path']).read_bytes()).hexdigest():
                 raise ValueError('RGB changed after render qualification at frame '+str(row['frame_idx']))
     except (ValueError,KeyError,TypeError,OSError) as exc:
@@ -619,19 +633,20 @@ def direct_pose_action_errors(action, following, pos, quat, yaw, measured_xyz, m
         if not np.isfinite(value) or abs(value - expected) > 1e-9:
             issues.append(f"Direct-pose {key} must be {expected:g} metres")
     expert=is_expert_follow(metadata)
-    if expert and metadata.get('allow_stationary_actions') is not True:
+    fixed=expert and movement.get('observer_step_policy')=='fixed_speed_norm'
+    if expert and not fixed and metadata.get('allow_stationary_actions') is not True:
         issues.append('Expert variable-step actions must explicitly allow stationary candidates')
-    if not expert and metadata.get("allow_stationary_actions") is not False:
+    if (not expert or fixed) and metadata.get("allow_stationary_actions") is not False:
         issues.append("Direct-pose stationary actions are forbidden; allow_stationary_actions must be false")
     if action.get("stage") != phase:
         issues.append("Action stage must match the source frame phase")
     commanded_norm = float(np.linalg.norm(commanded_xyz))
     measured_norm = float(np.linalg.norm(measured_xyz))
-    required = commanded_norm if expert else movement["navigation_step_m"] if phase == "approach" else movement["tracking_step_m"]
+    required = commanded_norm if expert and not fixed else movement["navigation_step_m"] if phase == "approach" else movement["tracking_step_m"]
     if expert:
         if commanded_norm>movement['expert_follow_policy']['observer_max_speed_m_s']*movement['frame_interval_s']+.02:
             issues.append('Expert action exceeds the observer speed limit')
-        if abs(declared_step-commanded_norm)>1e-6:
+        if not fixed and abs(declared_step-commanded_norm)>1e-6:
             issues.append('Expert translation_step_m must be the commanded displacement norm')
     if abs(commanded_norm - required) > .02:
         issues.append(f"Commanded displacement {commanded_norm:.6g}m violates {phase} {required:g}m step")
@@ -1117,7 +1132,8 @@ def validate_episode(episode, args, preview_dir=None):
     result["transition_frame_count"] = max(0, len(frames)-1)
     result["phase_frame_counts"] = {phase: sum(f.get("phase") == phase for f in frames)
                                     for phase in ("approach", "track")}
-    if not result["phase_frame_counts"]["approach"]:
+    from plan_validation import is_fixed_speed_track
+    if not result["phase_frame_counts"]["approach"] and not is_fixed_speed_track(metadata):
         error("No approach phase")
     if not is_clear_approach(metadata) and len(track_indices) < args.min_track_frames:
         error(f"Tracking observations {len(track_indices)} are below required {args.min_track_frames} frames")
