@@ -1,0 +1,66 @@
+{
+  "schema": "wam_exact_source_move_v1",
+  "files": {
+    "__init__.py": {
+      "previous_sha256": "eb15fbe934f2047fd089674dca8b4afe0591f419c07274a0e6630333bbf0f782",
+      "current_path": "__init__.py"
+    },
+    "__main__.py": {
+      "previous_sha256": "8892f459aa49d277c0373b53421f0afa0b9dc80811476ff030df7a997444e015",
+      "current_path": "__main__.py"
+    },
+    "controller.py": {
+      "previous_sha256": "fdc84438652a29b3f9e6e31465013619013e7ee96526ef1ccd482144a8ebc3c2",
+      "current_path": "src/controller.py"
+    },
+    "data.py": {
+      "previous_sha256": "3334f31f9c773d36925f1b5dfb4f592257c4230f837b5f83750f593758c2726f",
+      "current_path": "src/data.py"
+    },
+    "geometry.py": {
+      "previous_sha256": "c35709bdb5a7160841ed2d90e91d7f44051fbaef7c93c065eabd0333ced12a78",
+      "current_path": "src/geometry.py"
+    },
+    "model.py": {
+      "previous_sha256": "23c785deaa32b34efb41a0bdabd759c7aee6a4c52dfc1d8406d39dfd7a1de76e",
+      "current_path": "src/model.py"
+    },
+    "planner.py": {
+      "previous_sha256": "87ed6371a5d14686191cf5470774284f948e797ad64e6b62044d232b79543ba0",
+      "current_path": "src/planner.py"
+    },
+    "wan.py": {
+      "previous_sha256": "339bf808c1f381c3ff88ba9c7edf7dc9ed4237e319123f3001e3994333123d67",
+      "current_path": "src/wan.py"
+    },
+    "workflow.py": {
+      "previous_sha256": "5eb31d6ca782d482afa5569f4841c45814624a94fb4b13f588f661a3b72dd9c9",
+      "current_path": "scripts/workflow.py"
+    }
+  },
+  "current_sources_sha256": {
+    "__init__.py": "eb15fbe934f2047fd089674dca8b4afe0591f419c07274a0e6630333bbf0f782",
+    "__main__.py": "c098d14c6c959dbf146a2d71ec7a08c0a44ea0d726c6db17935755995093198d",
+    "layout.py": "53c6369933adf5f68a122f04d12f9d51ae4c0a5c2ea599a9a4c378af0dbba0e0",
+    "scripts/__init__.py": "af5c9f536e4130c6eaa5b01d99f27f64ed27a426cf43a2afc545e129743c06ed",
+    "scripts/workflow.py": "eedaa3275affb8ed4235ae0c072a889127417e1b5d84c33c408a287fdbcd181f",
+    "src/__init__.py": "1a0f45e40996a5ce841f8b046f6603cf04e7a909b75a5c5d671945b876872839",
+    "src/controller.py": "fdc84438652a29b3f9e6e31465013619013e7ee96526ef1ccd482144a8ebc3c2",
+    "src/data.py": "3334f31f9c773d36925f1b5dfb4f592257c4230f837b5f83750f593758c2726f",
+    "src/geometry.py": "c35709bdb5a7160841ed2d90e91d7f44051fbaef7c93c065eabd0333ced12a78",
+    "src/model.py": "23c785deaa32b34efb41a0bdabd759c7aee6a4c52dfc1d8406d39dfd7a1de76e",
+    "src/planner.py": "87ed6371a5d14686191cf5470774284f948e797ad64e6b62044d232b79543ba0",
+    "src/wan.py": "339bf808c1f381c3ff88ba9c7edf7dc9ed4237e319123f3001e3994333123d67"
+  },
+  "equivalent_previous_sha256": {
+    "workflow.py": [
+      "2862002fa73518370f6eb49d6725af6f59272ad0234ed8907dce930ea9cd0e4f"
+    ]
+  },
+  "entrypoint_default_update": {
+    "change": "command default check -> train; training defaults remain 5 epochs",
+    "before_sha256": "4b2b4a493d137a54af9cd04839fb34e601fe6987b9b05c9516ad203758bfd7fe",
+    "after_sha256": "eedaa3275affb8ed4235ae0c072a889127417e1b5d84c33c408a287fdbcd181f",
+    "verification": "Replacing only the argparse command declaration exactly reconstructs the previous source SHA256."
+  }
+}

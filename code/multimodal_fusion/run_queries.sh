@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Fusion only: calibrated inputs -> D1/observer/D2 -> shared evidence -> B1/B2.
+# Continuous GS-JEM: frozen vision/group + native radar -> Individual / Full.
+# Fixed-depth D1/Phase E inputs are used only for frozen B2 comparison.
 # Stops after localization training/evaluation; world_model has its own entry.
-# Pictures: results/joint_processing/visualizations; --visualize-only skips training.
-# B1/B2 use persistent DDP workers on all eligible GPUs; --parallel-mode single opts out.
-# Existing checkpoints retain their global batch schedule; fresh runs use configs/training.json.
+# Pictures: localization/GS_JEM_CONTINUOUS/visualizations; --visualize-only skips training.
+# Training uses DDP on all eligible GPUs; --parallel-mode single opts out.
+# GS-JEM configuration: configs/gs_jem.json; outputs: localization/GS_JEM_CONTINUOUS.
 # Availability: no utilization threshold, free GPU memory > 20 GiB.
 export CGT_GPU_MAX_UTIL=none
 export CGT_GPU_MIN_FREE_GIB=20

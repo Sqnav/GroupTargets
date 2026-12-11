@@ -129,7 +129,7 @@
       "previous_sha256": "7e24a82e0f9fb5260d088f0544ba65c3049d28f7a4254643f559fe6476411fed"
     }
   },
-  "compatibility_sha256": "4ef0811dc98f293b8d89db279ea0479c5cd793ffb0d164e891d852565423a01a",
+  "compatibility_sha256": "4512225db7b0ba2f6d93656082f5f16cb68e3d969945562de432feec7c7ccbd8",
   "configuration_sha256": {
     "world_model.json": "e84896b37ec6a6f4871c44d8603c0a5eb55c7ba314744a725389746318b745eb",
     "world_dynamics.json": "b5f8a4d130f71d1df4ab16f9c03ad7be1837158ff3a91c1bd85d157e42e569cd"
@@ -153,5 +153,6 @@
     "all_cli_help_checks": true,
     "existing_g1_g2_source_identities_preserved": true,
     "algorithm_comparison": "Imports (including deferred visualization), MODULE paths and implementation_sha helpers excluded; every remaining AST node unchanged"
-  }
+  },
+  "source_identity_extension": "Exact audited source identities additionally cover removal of unavailable model variants; B2 numerical behavior is retained."
 }

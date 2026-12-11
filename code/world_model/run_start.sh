@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Raw fusion observations -> group state -> G2; no IMM/Kalman observation update.
+# Raw fusion observations -> group state -> G3-A/B fixed-cohort G2.
+# Source/schema checks rebuild stale sequence caches and preserve incompatible old G2 checkpoints.
+# No IMM/Kalman observation update; all eligible GPUs train with DDP.
 set -euo pipefail
 export CGT_GPU_MAX_UTIL=none
 export CGT_GPU_MIN_FREE_GIB=20

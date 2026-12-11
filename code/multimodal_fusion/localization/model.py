@@ -1,10 +1,9 @@
-"""Two capacity-matched ray-depth models with one shared-evidence switch.
+"""Shared-evidence ray-depth localization model.
 
 All tensors are padded by frame: B=batch, N=members, K=candidates, E=regions.
 Inputs contain observations only. Labels are deliberately a separate loss API.
-B1 restricts evidence feedback and member interaction to the current member;
 B2 pools members accessing a region, then propagates over shared-region links.
-Both models receive identical group, observer, background and local evidence.
+Inputs include group, observer, background and local evidence.
 """
 import math
 
@@ -37,7 +36,7 @@ def mlp(size,hidden,output=None):
 
 
 class LocalizationNetwork(nn.Module):
-    """Group-aware Shared Evidence Localization Network (B1/B2).
+    """Group-aware Shared Evidence Localization Network (B2).
 
     Required input keys:
       roi [...,1024], geometry [...,12], group_features [...,20], relation_context [...,14];
@@ -49,9 +48,9 @@ class LocalizationNetwork(nn.Module):
     Optional detection_confidence [B,N], doppler_verified [B], and feature-valid
     masks preserve explicit unknowns. Evidence tokens remain mixed power.
     """
-    def __init__(self,variant='B1',config=None):
+    def __init__(self,variant='B2',config=None):
         super().__init__();config={} if config is None else config
-        if variant not in ('B1','B2'):raise ValueError('Only B1 and B2 are trained; B0 is the frozen visual baseline')
+        if variant != 'B2':raise ValueError('Only B2 is trained; B0 is the frozen visual baseline')
         self.variant=variant;self.hidden=int(config.get('hidden_dim',96));self.group_dim=int(config.get('group_dim',20))
         self.minimum_depth=float(config.get('minimum_depth_m',.001));self.sigma_floor=float(config.get('sigma_floor_m',.1))
         self.max_residual=float(config.get('max_residual_m',30.));self.residual_sigma_multiplier=float(config.get('residual_sigma_multiplier',3.))
@@ -123,24 +122,18 @@ class LocalizationNetwork(nn.Module):
         edges[...,1]=torch.where(verified[:,None,None,None],edges[...,1],torch.nan)
         edge_valid=inputs['edge_valid'].bool()&candidate_valid[...,None]&evidence_valid[:,None,None,:]
         access=edge_valid.any(dim=2)
-        # Distinct members count once even when all five candidates hit the same
-        # region. In B1 every evidence update sees only the current member.
-        if self.variant=='B2':
-            source=torch.einsum('bne,bnh->beh',access.to(member.dtype),member)
-            source=source/access.sum(dim=1).clamp_min(1)[...,None]
-            updated=evidence+self.evidence_update(torch.cat((evidence,source),dim=-1))
-            updated=updated[:,None,:,:].expand(-1,n,-1,-1)
-        else:
-            expanded=evidence[:,None,:,:].expand(-1,n,-1,-1)
-            source=member[:,:,None,:].expand(-1,-1,e,-1)
-            updated=expanded+self.evidence_update(torch.cat((expanded,source),dim=-1))
+        # Distinct members count once even when all five candidates hit the same region.
+        source=torch.einsum('bne,bnh->beh',access.to(member.dtype),member)
+        source=source/access.sum(dim=1).clamp_min(1)[...,None]
+        updated=evidence+self.evidence_update(torch.cat((evidence,source),dim=-1))
+        updated=updated[:,None,:,:].expand(-1,n,-1,-1)
         q=self.candidate_query(candidate)
         score=torch.einsum('bnkh,bneh->bnke',q,self.evidence_key(updated))/math.sqrt(self.hidden)
         score=score+self.edge_score(self.edge_encoder(finite_features(edges))).squeeze(-1)
         auxiliary_tokens=inputs['auxiliary_tokens']
         auxiliary_valid=inputs['auxiliary_valid'].bool()&torch.isfinite(auxiliary_tokens).all(-1)
         auxiliary=self.evidence_encoder(finite_features(auxiliary_tokens))+self.auxiliary_type[None]
-        # Observer/background are common input tokens for both model variants.
+        # Observer/background remain common input tokens.
         aux_score=torch.einsum('bnkh,bah->bnka',q,self.evidence_key(auxiliary))/math.sqrt(self.hidden)
         null=self.null_evidence[None,None,None,:].expand(b,n,1,-1)
         null_score=torch.einsum('bnkh,bnah->bnka',q,self.evidence_key(null))/math.sqrt(self.hidden)
@@ -154,7 +147,7 @@ class LocalizationNetwork(nn.Module):
         pooled=candidate.sum(dim=2)/candidate_valid.sum(dim=2).clamp_min(1)[...,None]
         pooled=member+pooled
         links=torch.eye(n,dtype=torch.bool,device=mu.device)[None].expand(b,-1,-1)
-        if self.variant=='B2':links=links|(torch.einsum('bne,bme->bnm',access.float(),access.float())>0)
+        links=links|(torch.einsum('bne,bme->bnm',access.float(),access.float())>0)
         links=links&member_valid[:,:,None]&member_valid[:,None,:]
         member_score=torch.einsum('bnh,bmh->bnm',self.member_query(pooled),self.member_key(pooled))/math.sqrt(self.hidden)
         member_attention=masked_softmax(member_score,links)

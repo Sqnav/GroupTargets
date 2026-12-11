@@ -65,7 +65,7 @@ def main(argv=None):
     p.add_argument('--visual-root',default=str(PROJECT/'results/uav_vision'))
     p.add_argument('--data-root',dest='protocol_data_root',default=str(PROJECT/'data'))
     p.add_argument('--splits',dest='protocol_splits',default=str(PROJECT/'code/uav_vision/configs/dataset_split.json'))
-    p.add_argument('--variant','--world-model-variant',dest='world_model_variant',choices=('B1','B2'),default='B2')
+    p.add_argument('--variant','--world-model-variant',dest='world_model_variant',choices=('B2',),default='B2')
     for key in ('world-config','world-output','learning-config','learning-output','fusion-oof-root'):p.add_argument('--'+key)
     p.add_argument('--fusion-oof-folds',type=int,default=5)
     for key in ('fusion-oof-epochs','loader-workers','dynamics-epochs','dynamics-batch-size','dynamics-loader-workers'):p.add_argument('--'+key,type=int)

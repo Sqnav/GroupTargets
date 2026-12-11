@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 import shutil
 import torch
+import distributed_training as distributed
 from ..scripts.common import atomic_json, digest, sha_file
 
 LEGACY_IMPLEMENTATION = 'f5453e6558813d603757807d5df3492710e2d577db22ab42035b1019dc406a8c'
@@ -19,9 +20,21 @@ RUNTIME_KEYS = {'batch_size', 'loader_workers', 'tensor_cache_workers', 'tensor_
                 'parallel_mode', 'log_every_batches', 'batch_size_schedule'}
 
 
+def supported_binding(binding):
+    """Only B2 records qualify, including the exact historical peer-list digest."""
+    return (isinstance(binding, dict) and binding.get('variant', 'B2') == 'B2'
+            and (binding.get('models') == ['B2'] or
+                 digest(binding.get('models')) == '93443ac245dbbd3703dd0fd3a26fd638a8540e5ad4e543cb14c7d0dcff75adef'))
+
+
 def scientific_binding(binding):
     result = copy.deepcopy(binding)
     result.pop('implementation_sha256', None)
+    # Read historical B2 provenance without retaining retired peer-model logic.
+    # This exact metadata digest is accepted only when B2 remains the variant.
+    if (result.get('variant', 'B2') == 'B2' and
+            digest(result.get('models')) == '93443ac245dbbd3703dd0fd3a26fd638a8540e5ad4e543cb14c7d0dcff75adef'):
+        result['models'] = ['B2']
     result['config'] = {k:v for k,v in result['config'].items() if k not in RUNTIME_KEYS}
     # FusionDataset verifies every consumed file and includes those hashes in
     # source_sha256. Root summaries also contain written/reused counters; their
@@ -31,23 +44,31 @@ def scientific_binding(binding):
         if isinstance(dataset,dict) and re.fullmatch(r'[0-9a-f]{64}',str(dataset.get('source_sha256',''))):
             dataset.pop('query_summary_sha256',None)
             dataset.pop('shared_summary_sha256',None)
+            # The reader file also emits human-readable reports. Its exact
+            # audited retirement may retain the prior numerical reader identity;
+            # unknown recorded/source bytes remain distinct and fail equality.
+            reader = Path(__file__).parents[1]/'shared_evidence/run.py'
+            actual_reader = sha_file(reader)
+            if dataset.get('reader_implementation_sha256') == actual_reader:
+                dataset['reader_implementation_sha256'] = distributed.source_identity(reader,actual_reader)
     return result
 
 
 def equivalent_training_binding(old, new):
     """Resume the same trainer when only summary byte hashes were refreshed."""
-    return (old == new or (isinstance(old,dict) and isinstance(new,dict)
+    return (supported_binding(old) and supported_binding(new) and
+        (old == new or (isinstance(old,dict) and isinstance(new,dict)
         and old.get('implementation_sha256') is not None
         and old.get('implementation_sha256') == new.get('implementation_sha256')
         and old.get('config') == new.get('config')
-        and scientific_binding(old) == scientific_binding(new)))
+        and scientific_binding(old) == scientific_binding(new))))
 
 
 def validate_legacy(old, new):
     if old.get('implementation_sha256') != LEGACY_IMPLEMENTATION:
         raise ValueError('Unrecognized checkpoint implementation; refusing automatic migration')
     for name, expected in SCIENTIFIC_FILES.items():
-        if sha_file(Path(__file__).parent/name) != expected:
+        if distributed.source_identity(Path(__file__).parent/name) != expected:
             raise ValueError('Scientific code changed; checkpoint migration is not allowed: '+name)
     if scientific_binding(old) != scientific_binding(new):
         raise ValueError('Checkpoint scientific inputs/model/loss/optimizer configuration changed: '+
@@ -56,10 +77,10 @@ def validate_legacy(old, new):
 
 
 def resolve_schedule(output, config):
-    """Keep both probes' optimizer-step budgets equal across an in-progress upgrade."""
+    """Retain the saved optimizer-step budget across an in-progress upgrade."""
     config = dict(config)
     existing = []
-    for variant in ('B1','B2'):
+    for variant in ('B2',):
         path = Path(output)/variant/'last.pt'
         if path.is_file():
             record = torch.load(path, map_location='cpu', weights_only=False)
@@ -69,14 +90,14 @@ def resolve_schedule(output, config):
     scheduled = [r['config']['batch_size_schedule'] for r in existing if r.get('config', {}).get('batch_size_schedule')]
     if scheduled:
         if any(s != scheduled[0] for s in scheduled):
-            raise ValueError('B1/B2 batch schedules differ')
+            raise ValueError('B2 batch schedules differ')
         if int(scheduled[0][-1]['batch_size']) != int(config['batch_size']):
             raise ValueError('Resume batch differs from the recorded batch schedule')
         config['batch_size_schedule'] = scheduled[0]
     else:
         old_batches = {r['config']['batch_size'] for r in existing}
         if len(old_batches) != 1:
-            raise ValueError('B1/B2 previous batch sizes differ')
+            raise ValueError('B2 previous batch sizes differ')
         old_batch = old_batches.pop()
         if old_batch != config['batch_size']:
             if any(r['binding'].get('implementation_sha256') != LEGACY_IMPLEMENTATION for r in existing):
@@ -96,7 +117,7 @@ def migrate_checkpoints(output, binding, atomic_save):
     root = Path(output)
     pending = []
     recovered = []
-    for variant in ('B1','B2'):
+    for variant in ('B2',):
         expected = {**binding, 'variant':variant}
         for name in ('best.pt','last.pt'):
             path = root/variant/name
@@ -167,5 +188,5 @@ def migrate_checkpoints(output, binding, atomic_save):
         atomic_save(path,record)
         records.append(dict(file=str(relative),old_sha256=expected_sha,new_sha256=sha_file(path),backup=str(original)))
         publish([*recovered,*records])
-    if records:print('[training] 已保留原权重、优化器和历史，从已完成轮次接续；B1/B2采用相同batch调整计划。',flush=True)
+    if records:print('[training] 已保留原权重、优化器和历史，从已完成轮次接续；B2采用相同batch调整计划。',flush=True)
     return records

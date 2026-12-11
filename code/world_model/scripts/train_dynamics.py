@@ -8,6 +8,7 @@ import random
 import shutil
 import sys
 import time
+import zipfile
 
 import numpy as np
 import torch
@@ -23,10 +24,11 @@ from ..src.tracker import HierarchicalTracker, SOURCE_MODE
 from ..src.learning.data import prepare_sequences, validate_sequence_cache, SequenceDataset, collate_sequences
 from ..src.learning.model import HierarchicalDynamicsNetwork, INPUT_CONTRACT, FORECAST_INITIALIZATION
 from ..src.learning.losses import hierarchical_dynamics_loss
+from ..src.learning.contracts import GROUP_CONTRACT, GROUP_DEFINITION, MOTION_CONTRACT
 from .prepare_oof import load_oof_sources
 from world_model.scripts.source_compatibility import core_files, source_key, source_sha
 
-SCHEMA = 'hierarchical_group_member_world_dynamics_raw_observations_v2'
+SCHEMA = 'hierarchical_group_member_world_dynamics_fixed_cohort_v3'
 CHI2_3_95 = 7.814727903251179
 
 
@@ -101,6 +103,32 @@ def make_loader(dataset, config, training=False, epoch=0):
                       num_workers=config['loader_workers'], collate_fn=collate_sequences,
                       generator=torch.Generator().manual_seed(config['seed'] + epoch),
                       pin_memory=torch.cuda.is_available(), persistent_workers=False)
+
+
+def configure_episode_cache(datasets, config, device):
+    """Retain decoded sequences within a conservative host-RAM allowance.
+
+    Randomly shuffled training otherwise reloads a whole NPZ for almost every
+    sample with the default two-episode LRU. This changes only cache capacity.
+    Each rank/loader process and both splits share a total 10% RAM allowance.
+    """
+    try:
+        available = next(int(line.split()[1])*1024 for line in Path('/proc/meminfo').read_text().splitlines()
+                         if line.startswith('MemAvailable:'))
+    except (OSError, StopIteration, ValueError):
+        return
+    ranks = max(1, torch.cuda.device_count()) if str(device).startswith('cuda') else 1
+    copies = ranks * (int(config['loader_workers']) + 1) * max(1, len(datasets))
+    budget = available * .10 / copies
+    for split, dataset in datasets.items():
+        largest = 1
+        for episode in dataset.episodes:
+            with zipfile.ZipFile(dataset.root/'episodes'/(episode+'.npz')) as archive:
+                largest = max(largest, sum(entry.file_size for entry in archive.infolist()))
+        # Account for arrays, temporary decode buffers and Python overhead.
+        dataset.cache_size = max(2, min(len(dataset.episodes), int(budget/(2*largest))))
+        print(f'[G2 cache] {split}: retain {dataset.cache_size}/{len(dataset.episodes)} decoded episodes per process; '
+              f'RAM allowance={budget/2**30:.2f} GiB.', flush=True)
 
 
 def horizon_batch(batch, horizon, device):
@@ -285,8 +313,9 @@ def covariance_coverage(error, covariance):
 
 def empty_metric():
     return dict(origins=0, trajectories=0, points=0, distance=0., squared_distance=0., final_distance=0.,
-                covered=0, covariance_count=0, group_points=0, group_squared=0., shape_sum=0.,
-                full_group_points=0, full_group_squared=0., full_shape_sum=0.,
+                covered=0, covariance_count=0, group_points=0, group_squared=0., shape_sum=0., shape_points=0,
+                cohort_group_expected_points=0, cohort_group_missing_labels=0, full_population_mismatch=0,
+                full_group_points=0, full_group_squared=0., full_shape_sum=0., full_shape_points=0,
                 all_gt_member_steps=0, anchored_member_steps=0, partial_trajectories=0,
                 origin_gt_count=0, origin_anchored_gt_count=0, missing_origin_gt_anchors=0,
                 duplicate_gt_identity_claims=0, unlabelled_world_track_count=0,
@@ -305,6 +334,15 @@ def accumulate_metrics(storage, batch, output, horizons):
             available = labels['future_available'][index, :horizon].astype(bool)
             if not available.all():
                 raise ValueError('Eligible horizon contains padded future timestamps')
+            cohort = labels['cohort_member'][index, :horizon].astype(bool)
+            if not np.array_equal(cohort, np.broadcast_to(cohort[:1],cohort.shape)):
+                raise ValueError('Evaluation cohort changed during forecast')
+            for values in (baseline, predicted):
+                if not np.array_equal(values['member_valid'][index, :horizon].astype(bool),cohort):
+                    raise ValueError('G1/G2 must predict exactly the same fixed origin cohort')
+            complete_labels = cohort.any(-1) & ((~cohort) | labels['member_valid'][index, :horizon].astype(bool)).all(-1)
+            if np.any(labels['group_valid'][index, :horizon].astype(bool) & ~complete_labels):
+                raise ValueError('Incomplete cohort cannot enter fixed-cohort group metrics')
             mask = labels['member_valid'][index, :horizon].astype(bool)
             mask &= baseline['member_valid'][index, :horizon].astype(bool)
             mask &= np.isfinite(labels['position'][index, :horizon]).all(-1)
@@ -323,6 +361,11 @@ def accumulate_metrics(storage, batch, output, horizons):
             for name, values in (('G1', baseline), ('G2', predicted)):
                 current = storage.setdefault(name, {}).setdefault(str(horizon), empty_metric())
                 current['origins'] += 1
+                expected_group = cohort.any(-1)
+                current['cohort_group_expected_points'] += int(expected_group.sum())
+                current['cohort_group_missing_labels'] += int((expected_group & ~labels['group_valid'][index, :horizon].astype(bool)).sum())
+                current['full_population_mismatch'] += int((full_valid & operational_group
+                    & ~labels['full_group_same_cohort'][index, :horizon].astype(bool)).sum())
                 current['trajectories'] += int(members.sum())
                 current['all_gt_member_steps'] += int(labels['full_group_count'][index, :horizon].sum())
                 current['anchored_member_steps'] += int(mask.sum())
@@ -359,8 +402,12 @@ def accumulate_metrics(storage, batch, output, horizons):
                     valid = (operational_group if prefix == 'full_' else group_mask)
                     valid = valid & labels[valid_key][index, :horizon].astype(bool)
                     center_error = values['group_center'][index, :horizon][valid] - labels[center_key][index, :horizon][valid]
-                    shape_error = (values['group_spatial_covariance'][index, :horizon][valid]
-                                   - labels[covariance_key][index, :horizon][valid])
+                    shape_valid = valid & values['shape_valid'][index, :horizon].astype(bool)
+                    shape_valid &= ((labels['full_group_count'][index, :horizon] >= 2) if prefix == 'full_'
+                                    else labels['shape_valid'][index, :horizon].astype(bool))
+                    shape_error = (values['group_spatial_covariance'][index, :horizon][shape_valid]
+                                   - labels[covariance_key][index, :horizon][shape_valid])
+                    current[prefix + 'shape_points'] += int(shape_valid.sum())
                     if not np.isfinite(center_error).all() or not np.isfinite(shape_error).all():
                         raise ValueError('Nonfinite group forecast on a valid paired sample')
                     current[prefix + 'group_points'] += int(valid.sum())
@@ -393,12 +440,20 @@ def summarize_metrics(storage):
                 covariance_95_coverage=value['covered'] / value['covariance_count'] if value['covariance_count'] else None,
                 covariance_count=value['covariance_count'], anchored_group_points=groups,
                 anchored_group_center_rmse_m=np.sqrt(value['group_squared'] / groups) if groups else None,
-                anchored_shape_frobenius_m2=value['shape_sum'] / groups if groups else None,
+                anchored_shape_frobenius_m2=value['shape_sum'] / value['shape_points'] if value['shape_points'] else None,
+                cohort_group_center_rmse_m=np.sqrt(value['group_squared'] / groups) if groups else None,
+                cohort_shape_frobenius_m2=value['shape_sum'] / value['shape_points'] if value['shape_points'] else None,
+                cohort_shape_points=value['shape_points'],
+                cohort_group_expected_points=value['cohort_group_expected_points'],
+                cohort_group_missing_labels=value['cohort_group_missing_labels'],
+                cohort_group_label_coverage=groups / value['cohort_group_expected_points'] if value['cohort_group_expected_points'] else None,
+                full_gt_population_mismatch_points=value['full_population_mismatch'],
                 full_gt_group_points=full_groups,
                 full_gt_group_expected_points=value['full_group_expected_points'],
                 full_gt_group_missing_predictions=value['full_group_missing_points'],
                 full_gt_group_center_rmse_m=np.sqrt(value['full_group_squared'] / full_groups) if full_groups else None,
-                full_gt_shape_frobenius_m2=value['full_shape_sum'] / full_groups if full_groups else None)
+                full_gt_shape_frobenius_m2=value['full_shape_sum'] / value['full_shape_points'] if value['full_shape_points'] else None,
+                full_gt_shape_points=value['full_shape_points'])
     return clean(result)
 
 
@@ -420,18 +475,26 @@ def prediction_record(metadata, output, index, checkpoint_sha):
                                 velocity_valid=bool(values['velocity_valid'][index, step, member]),
                                 observed=False, forecast_only=True, source='g2_learned_forecast',
                                 relative_position=values['relative_position'][index, step, member],
-                                relative_velocity=values['relative_velocity'][index, step, member]))
+                                relative_velocity=(values['relative_velocity'][index, step, member]
+                                    if values['relative_velocity_valid'][index, step, member] else None),
+                                relative_velocity_valid=bool(values['relative_velocity_valid'][index, step, member])))
         states.append(dict(frame_idx=metadata['future_frame_indices'][step], physical_time_s=float(timestamp),
                            group=dict(center=values['group_center'][index, step],
-                                      velocity=values['group_velocity'][index, step],
+                                      velocity=(values['group_velocity'][index, step]
+                                          if values['group_velocity_valid'][index, step] else None),
                                       spatial_covariance=values['group_spatial_covariance'][index, step],
-                                      valid=bool(values['group_valid'][index, step])), members=members))
+                                      valid=bool(values['group_valid'][index, step]),
+                                      velocity_valid=bool(values['group_velocity_valid'][index, step]),
+                                      shape_valid=bool(values['shape_valid'][index, step]),
+                                      member_count=int(values['member_valid'][index, step, :count].sum())), members=members))
     return clean(dict(episode_id=metadata['episode_id'], origin_frame_idx=metadata['origin_frame_idx'],
                       origin_time_s=metadata['origin_time_s'], history_frame_indices=metadata['history_frame_indices'],
                       coordinate_frame='base_local', checkpoint_sha256=checkpoint_sha,
                       mode='raw observation history + G2 open-loop learned rollout',
                       source_mode=SOURCE_MODE, input_contract=INPUT_CONTRACT, filtering_enabled=False,
                       forecast_initialization=FORECAST_INITIALIZATION,
+                      group_contract=GROUP_CONTRACT, motion_contract=MOTION_CONTRACT,
+                      cohort_world_track_ids=[uid for n,uid in enumerate(ids) if values['member_valid'][index,0,n]],
                       forecast_only=True, future_observations_used=False,
                       states=states))
 
@@ -534,7 +597,8 @@ def evaluate_and_export(model, datasets, output, config, device):
                   sequence_statistics=datasets['train'].manifest.get('counts', {}),
                   sequence_counts={split: len(dataset) for split, dataset in datasets.items()},
                   paired_population='same forecast origins and GT identities fixed by origin detector matching; full labeled trajectories',
-                  group_metrics='anchored origin member GT and full-GT group reported separately',
+                  group_metrics=GROUP_DEFINITION, group_contract=GROUP_CONTRACT,
+                  full_gt_metrics='population-mismatch diagnostic, not the fixed-cohort prediction task',
                   train_metrics='in-sample G2 diagnostics; not generalization results',
                   uncertainty='empirical 95% ellipsoid coverage; not a declaration of calibrated corrected uncertainty',
                   no_TEST=True, future_observations_used=False)
@@ -555,7 +619,7 @@ def write_report(output, metrics, config, binding):
              'validation 使用原有冻结 B2；不增加 TEST。模型选择只看 validation 的 5 帧 ADE。', '',
              f'训练预算：{config["epochs"]} epochs，batch={config["batch_size"]}，history=10，训练滚动=5 帧，验收=5/10 帧。',
              '10 帧结果衡量训练长度之外的开放滚动，短航迹不补造 GT；实际物理时间来自时间戳。', '',
-             '| 模型 | 未来帧数 | 配对轨迹数 | ADE(m) | FDE(m) | 全 GT 群中心 RMSE(m) | 全 GT 形状 Frobenius(m²) | 95% 椭球覆盖率 |',
+             '| 模型 | 未来帧数 | 配对轨迹数 | ADE(m) | FDE(m) | 固定成员群中心 RMSE(m) | 固定成员形状 Frobenius(m²) | 95% 椭球覆盖率 |',
              '|---|---:|---:|---:|---:|---:|---:|---:|']
     validation = metrics['metrics'].get('validation', {})
     def fmt(value):
@@ -564,12 +628,13 @@ def write_report(output, metrics, config, binding):
         for horizon in config['forecast_horizons']:
             row = validation.get(name, {}).get(str(horizon))
             if row:
-                values = [row[key] for key in ('ade_m', 'fde_m', 'full_gt_group_center_rmse_m',
-                                              'full_gt_shape_frobenius_m2', 'covariance_95_coverage')]
+                values = [row[key] for key in ('ade_m', 'fde_m', 'cohort_group_center_rmse_m',
+                                              'cohort_shape_frobenius_m2', 'covariance_95_coverage')]
                 lines.append(f'| {name} | {horizon} | {row["paired_trajectories"]} | ' + ' | '.join(map(fmt, values)) + ' |')
     lines += ['', 'ADE/FDE 使用相同起点、相同身份和完整可评估未来轨迹；GT 只出现在标签、离线评价和带 GT 的检查图中。',
               'metrics.json 同时列出全 GT 成员步数、完整轨迹覆盖率、未锚定 GT、重复身份及缺失群预测，避免仅看可匹配子集。',
-              '全 GT 群指标独立于是否有已匹配成员；只要有有效群预测就进行比较，无预测的步数单独报告。',
+              '主表采用起点固定成员队列的算术中心及 1/N 空间协方差。任一队列成员缺少唯一 GT 对应或未来 GT 时，该步不进入群级/相对量监督；仍保留可用成员的位置监督。',
+              'cohort_group_label_coverage 与 cohort_group_missing_labels 报告群标签覆盖率，避免只报告完整子集。全 GT 群指标另外保留为成员集合可能不同的诊断，full_gt_population_mismatch_points 显式统计不一致步数。',
               '空间协方差描述成员散布；position_covariance 描述定位/预测不确定性，两者分别保存。',
               '预测 JSONL 不包含 GT ID、GT 轨迹、误差或标签。TRAIN 预测是 G2 的训练内诊断，不代表泛化。',
               '主要文件：best.pt/last.pt、history.json/loss.png、metrics.json、predictions/<episode>/forecasts.jsonl、visualizations/。', '',
@@ -608,6 +673,7 @@ def make_binding(config, sources, evaluator, datasets):
                       sequences={split: compact_binding(dataset.binding) for split, dataset in datasets.items()},
                       source_mode=SOURCE_MODE, input_contract=INPUT_CONTRACT, filtering_enabled=False,
                       forecast_initialization=FORECAST_INITIALIZATION,
+                      group_contract=GROUP_CONTRACT, motion_contract=MOTION_CONTRACT,
                       baseline='raw_cv_baseline', training_predictions='conditional_phase_f_head_oof', GT_in_forward=False,
                       future_observations_used=False, TEST_added=False))
 
@@ -678,6 +744,7 @@ def run(args):
         if args.device == 'cuda' and not torch.cuda.is_available():
             raise ValueError('CUDA requested but unavailable; --device cpu supports a small engineering check')
         device = torch.device(args.device)
+        configure_episode_cache(datasets, config, device)
         atomic_json(output / 'run_config.json', dict(binding=binding, device=str(device),
                     gpu_count=torch.cuda.device_count() if device.type == 'cuda' else 0,
                     sequence_counts={split: len(dataset) for split, dataset in datasets.items()}))
@@ -709,7 +776,7 @@ def main(argv=None):
     parser.add_argument('--visual-root', default=str(PROJECT / 'results/uav_vision'))
     parser.add_argument('--data-root', default=str(PROJECT / 'data'))
     parser.add_argument('--splits', default=str(PROJECT / 'code/uav_vision/configs/dataset_split.json'))
-    parser.add_argument('--variant', choices=('B1', 'B2'), default='B2')
+    parser.add_argument('--variant', choices=('B2',), default='B2')
     parser.add_argument('--device', choices=('cpu', 'cuda'), default='cuda')
     parser.add_argument('--gpus', help='Resource launcher physical GPU indices/UUIDs; CUDA_VISIBLE_DEVICES takes precedence')
     parser.add_argument('--dynamics-epochs', type=int)

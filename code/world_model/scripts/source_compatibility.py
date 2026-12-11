@@ -5,6 +5,7 @@ Only the exact reviewed relocated bytes receive the historical logical identity.
 Any later algorithm edit produces a different identity and invalidates reuse.
 Data, weights, predictions and their SHA values are never remapped or rewritten.
 """
+from source_identity import source_identity
 import hashlib
 import json
 from pathlib import Path
@@ -36,7 +37,8 @@ def source_sha(path):
     try:key=str(path.relative_to(ROOT))
     except ValueError:return actual
     row=_mapping().get(key)
-    return row['old_sha256'] if row and actual==row['new_sha256'] else actual
+    fallback = row['old_sha256'] if row and actual==row['new_sha256'] else actual
+    return source_identity(path, fallback, actual_sha256=actual)
 
 
 def source_key(path):

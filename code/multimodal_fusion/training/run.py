@@ -40,14 +40,14 @@ def load_config(args):
 
 def training_progress_counts(output,binding,datasets,config):
     frames=len(datasets['train'])+len(datasets['validation']);completed=0
-    for variant in ('B1','B2'):
+    for variant in ('B2',):
         path=Path(output)/variant/'last.pt'
         if path.exists():
             record=load_checkpoint(path,{**binding,'variant':variant})
             epoch=int(record['epoch'])
             if not 0<=epoch<=config['epochs']:raise ValueError('Invalid saved epoch')
             completed+=epoch*frames
-    return 2*config['epochs']*frames,completed
+    return config['epochs']*frames,completed
 
 
 def run(args):
@@ -99,14 +99,14 @@ def _run_locked(args):
     binding=dict(schema=SCHEMA,config=config,implementation_sha256=implementation_sha(),
         protocol=protocol,window=args.window,datasets={name:{k:v for k,v in d.binding.items() if k!='sources'} for name,d in datasets.items()},
         split_manifest_sha256=sha_file(args.splits),training_input_scope='frozen current visual predictions; TRAIN is not depth-head OOF',
-        models=['B1','B2'],GT_in_forward=False,TEST_added=False)
+        models=['B2'],GT_in_forward=False,TEST_added=False)
     marker=output/'complete.json'
     def done():return complete(output,binding)
     if args.check_only:
         valid=done();print('[localization] '+('All outputs verified' if valid else 'Missing or stale outputs'),flush=True);return 0 if valid else 1
-    if done():print('[localization] B1/B2 and comparison outputs verified; skip.',flush=True);return 0
+    if done():print('[localization] B2 and comparison outputs verified; skip.',flush=True);return 0
     # Reject incompatible state before constructing caches or publishing run_config.
-    for variant in ('B1','B2'):
+    for variant in ('B2',):
         for name in ('best.pt','last.pt'):
             path=output/variant/name
             if path.exists():load_checkpoint(path,{**binding,'variant':variant})
@@ -119,15 +119,15 @@ def _run_locked(args):
     print(f'[training] parallel={config["parallel_mode"]}, global batch={config["batch_size"]}, '
           f'tensor_cache={config["tensor_cache"]}, log_every={config["log_every_batches"]}',flush=True)
     if config.get('batch_size_schedule'):
-        print('[training] B1/B2 shared batch schedule: '+json.dumps(config['batch_size_schedule']),flush=True)
+        print('[training] B2 shared batch schedule: '+json.dumps(config['batch_size_schedule']),flush=True)
     with nullcontext():
         device=torch.device(args.device)
         atomic_json(output/'run_config.json',dict(binding=binding,device=str(device),gpu_count=torch.cuda.device_count() if device.type=='cuda' else 0))
         models={}
         total_frames,completed_frames=training_progress_counts(output,binding,datasets,config)
-        with tqdm(total=total_frames,initial=completed_frames,desc='B1+B2 总训练进度',unit='frame',
+        with tqdm(total=total_frames,initial=completed_frames,desc='B2 总训练进度',unit='frame',
                   dynamic_ncols=True,mininterval=.5) as progress:
-            for variant in ('B1','B2'):
+            for variant in ('B2',):
                 model,_=train_variant(variant,datasets['train'],datasets['validation'],output,config,binding,device,progress=progress)
                 # Keep one small model per variant for paired validation; no front end is loaded.
                 models[variant]=model
@@ -136,9 +136,9 @@ def _run_locked(args):
         write_report(output,metrics,config,binding)
         if implementation_sha()!=binding['implementation_sha256'] or execution_sha()!=config['execution_sha256']:raise ValueError('Localization source changed during training')
         paths=['run_config.json','metrics.json','LOCALIZATION_REPORT_CN.md']
-        for variant in ('B1','B2'):
+        for variant in ('B2',):
             paths += [f'{variant}/{p}' for p in ('best.pt','last.pt','complete.json','history.json','loss.png','train_predictions.jsonl')]
-        for variant in ('B0','B1','B2'):
+        for variant in ('B0','B2'):
             paths += [f'{variant}/{p}' for p in ('validation_predictions.jsonl','validation_metrics.json','evaluation_rows.json')]
         atomic_json(marker,dict(status='complete',binding=binding,artifacts_sha256={p:sha_file(output/p) for p in paths}))
     print('[localization] Complete: '+str(output/'LOCALIZATION_REPORT_CN.md'),flush=True)

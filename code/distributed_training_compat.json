@@ -1,12 +1,13 @@
 {
   "schema": "audited_ddp_execution_upgrade_v1",
   "helper_sha256": "fbbb4bd970ae21f1cee6270c3160ab15b7092cd367a1fa1738f3e1918663a602",
-  "scope": "Execution-only DDP migration. Model, objective, folds, global batch and input/weight identities are unchanged. Only exact recorded bytes qualify.",
+  "scope": "Exact audited source migration and removal of unavailable model variants. Only recorded bytes qualify; retained model, evidence, objective, data and weight identities stay unchanged.",
   "sources": {
     "multimodal_fusion/localization/run.py": {
-      "previous_actual_sha256": "d2166a84cf4622acd0b64fb2b82601d86e800d137ef20270a3d41f6adf2a12e3",
+      "previous_actual_sha256": "880bf395cb7e05d70751c936f0bbe51a7845d4ae21ab7cf9b64738c7959594d2",
       "previous_identity_sha256": "d2166a84cf4622acd0b64fb2b82601d86e800d137ef20270a3d41f6adf2a12e3",
-      "current_actual_sha256": "880bf395cb7e05d70751c936f0bbe51a7845d4ae21ab7cf9b64738c7959594d2"
+      "current_actual_sha256": "4c2b3368a0e0e4e7abe931e25b53ad67ff5f6f30112736c3d36db517aad4d28f",
+      "scope": "B2-only model retirement; existing B2 forward, objective and input contracts preserved"
     },
     "multimodal_fusion/protocol/prepare_sigma.py": {
       "previous_actual_sha256": "e315324e6d6a97f763e6e134d20cfa13d52614aa2c3d8b22756e9c42ad5a16c7",
@@ -14,14 +15,16 @@
       "current_actual_sha256": "08abedc5de286a7bb469b24b0b74aa277db17fd657c4e9e95ddaa98ac43a8c7c"
     },
     "world_model/scripts/train_dynamics.py": {
-      "previous_actual_sha256": "e3d0a328315020e0850f4a5c767ccc5748bba2824c0e4aa96de3decd203bc6c2",
+      "previous_actual_sha256": "20d859ecf8dd6cb19d7e5407a1f6795ae48f6cb2f8a9eb8fdaf698c12da88115",
       "previous_identity_sha256": "e3d0a328315020e0850f4a5c767ccc5748bba2824c0e4aa96de3decd203bc6c2",
-      "current_actual_sha256": "20d859ecf8dd6cb19d7e5407a1f6795ae48f6cb2f8a9eb8fdaf698c12da88115"
+      "current_actual_sha256": "0f701373213c1bf7635350c43cfc4718c09cff08ee894929b0876a2f3e987717",
+      "scope": "Remove unavailable variants; preserve B2 numerical processing and unchanged evidence metrics"
     },
     "world_model/scripts/prepare_oof.py": {
-      "previous_actual_sha256": "3d738e48e6dae6ea2a90bd5454280ff504e12b40c2e5559a59189b0c617fda95",
+      "previous_actual_sha256": "cda3f01312344e53a172c9239499e75312f9e38bd13073dc64b8da4a36ed5318",
       "previous_identity_sha256": "27820f049e3a764724d2eafe5d01ed25ae37674b6d35a8cf736271fdd69eb2ad",
-      "current_actual_sha256": "cda3f01312344e53a172c9239499e75312f9e38bd13073dc64b8da4a36ed5318"
+      "current_actual_sha256": "844068d0ab62a59b42e0e3a8e73c9766eee9dc29b79ce93463bb06f28de0cac6",
+      "scope": "Remove unavailable variants; preserve B2 numerical processing and unchanged evidence metrics"
     },
     "uav_vision/scripts/phase15/oof.py": {
       "previous_actual_sha256": "909bbf4d4bd7d26c1d3e9cfe519c3feffa4794c7d6c37f312f281c7b8f1bb4fa",
@@ -32,6 +35,59 @@
       "previous_actual_sha256": "a755c16d29fc4d56616a1b4c01bf0f9ce3f2c6a036d2af79de6172b0a57daf6a",
       "previous_identity_sha256": "a755c16d29fc4d56616a1b4c01bf0f9ce3f2c6a036d2af79de6172b0a57daf6a",
       "current_actual_sha256": "4731134af4a976d61c5b92d22a6d33cafec83f9a136bcbceef180717ac67e8e2"
+    },
+    "multimodal_fusion/localization/model.py": {
+      "previous_actual_sha256": "72e5d3d19688afd438f02300573a7007c899cc7a08ae491275fc0c4f473c9f12",
+      "previous_identity_sha256": "72e5d3d19688afd438f02300573a7007c899cc7a08ae491275fc0c4f473c9f12",
+      "current_actual_sha256": "c2602fa7ec180dd0eb1bb65d7f0bdfb29f4945f4a547277878a237a211004cd5",
+      "scope": "B2-only model retirement; existing B2 forward, objective and input contracts preserved"
+    },
+    "multimodal_fusion/localization/evaluation.py": {
+      "previous_actual_sha256": "9c1ce334ed5d557b76a1fa9bea4522ee3acf1599eaed88b06cf0ef9e4a9d0c85",
+      "previous_identity_sha256": "9c1ce334ed5d557b76a1fa9bea4522ee3acf1599eaed88b06cf0ef9e4a9d0c85",
+      "current_actual_sha256": "b5ccb258a3001d98bebf4a18ab269cd669a5db266b530c9004841d7e43b1bc6f",
+      "scope": "B2-only model retirement; existing B2 forward, objective and input contracts preserved"
+    },
+    "multimodal_fusion/localization/runtime_compat.py": {
+      "previous_actual_sha256": "11f1c4576962d1f0f594a872f00ded9b46d1ff1a5cfedffaf2512cceea4af221",
+      "previous_identity_sha256": "11f1c4576962d1f0f594a872f00ded9b46d1ff1a5cfedffaf2512cceea4af221",
+      "current_actual_sha256": "4f9dc1997b914f34728dddb90319e8222c9f9c3e5d41bfa0f83c58cfd0a78e78",
+      "scope": "B2-only model retirement; existing B2 forward, objective and input contracts preserved"
+    },
+    "multimodal_fusion/shared_evidence/run.py": {
+      "previous_actual_sha256": "540d024406be0a1cc48ef79b88fe03d91c5cc85db54a840f3d40e6d9823c2541",
+      "previous_identity_sha256": "540d024406be0a1cc48ef79b88fe03d91c5cc85db54a840f3d40e6d9823c2541",
+      "current_actual_sha256": "f775a636b6f2045f9fbe7fcdd14d5120cf9068beeb9bf670e51c43848d918dd9",
+      "scope": "Remove unavailable variants; preserve B2 numerical processing and unchanged evidence metrics"
+    },
+    "multimodal_fusion/association_audit/run.py": {
+      "previous_actual_sha256": "967ccf4bb10df9fe7e53973b9607f05b6b4711576dcc1ee476e22e0f715a7887",
+      "previous_identity_sha256": "967ccf4bb10df9fe7e53973b9607f05b6b4711576dcc1ee476e22e0f715a7887",
+      "current_actual_sha256": "e9863a5401a5b5a183c8a78f2e2892fe31b6fd4a2f9b5c5f3a7d64ce0b9a7436",
+      "scope": "Remove unavailable variants; preserve B2 numerical processing and unchanged evidence metrics"
+    },
+    "multimodal_fusion/association_audit/report.py": {
+      "previous_actual_sha256": "86b007031a7644a25cbbcbfdbc583cdd46544690a0b3a1d4f77a82f2473d7b34",
+      "previous_identity_sha256": "86b007031a7644a25cbbcbfdbc583cdd46544690a0b3a1d4f77a82f2473d7b34",
+      "current_actual_sha256": "5176bd4dc1eb2be2046af759d3f81a483963bc7faf3f90a623c3702d83f6cc47",
+      "scope": "Remove unavailable variants; preserve B2 numerical processing and unchanged evidence metrics"
+    },
+    "world_model/src/data.py": {
+      "previous_actual_sha256": "c9b5b8300d907c2181491c487162fceded4b83b9e122748b9094960401311d01",
+      "previous_identity_sha256": "cf19494c276f90cdfaaa467e27bf2ca7c94581d0feb07ed3e89e5544be76f42d",
+      "current_actual_sha256": "75efb2f35cc97d5158ce11cdf7d9ffc3d7d074eb0b8aac5cb090aa3863ab72a9",
+      "scope": "Remove unavailable variants; preserve B2 numerical processing and unchanged evidence metrics"
+    },
+    "world_model/scripts/run_state.py": {
+      "previous_actual_sha256": "63b34fcd6982cfd7f8b9c06ed357c2824b7d8b6a4ac7630fc4a28bd6995befb5",
+      "previous_identity_sha256": "63b34fcd6982cfd7f8b9c06ed357c2824b7d8b6a4ac7630fc4a28bd6995befb5",
+      "current_actual_sha256": "ff02f199e017466e2ada3b16fb0f2294594a1f6b8ce34eb00b7bfc6dc3069627",
+      "scope": "Remove unavailable variants; preserve B2 numerical processing and unchanged evidence metrics"
     }
+  },
+  "localization_execution_transition": {
+    "previous_actual_sha256": "88a5cf201ac9f599c7215a1ded1f78e21d2390022e6141236de0daeb42a99a5f",
+    "current_actual_sha256": "27b85a40462040590665cecf787b4fff8083bbfdb4d79ef931ff3a8b5779c107",
+    "scope": "Remove retired model training/evaluation only; preserve B2 optimization, inputs and checkpoints"
   }
 }

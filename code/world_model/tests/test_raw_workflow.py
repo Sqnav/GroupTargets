@@ -104,6 +104,73 @@ class RawWorkflowTests(unittest.TestCase):
         self.assertEqual(metrics['G1']['2']['trajectories'], 1)
         self.assertEqual(metrics['G2']['2']['trajectories'], 1)
 
+    def test_missing_future_gt_disables_group_not_individual_supervision(self):
+        from world_model.src.learning.losses import hierarchical_dynamics_loss
+        frames,evaluator=synthetic_episode()
+        labels=copy.deepcopy(evaluator.labels_for_episode(frames[0]['episode_id']))
+        labels[2]['ids']=[1];labels[2]['positions_base_local']=labels[2]['positions_base_local'][:1]
+        cfg=data._configuration(dict(history_frames=2,train_horizon_frames=1,rollout_frames=2,forecast_horizons=[1,2]))
+        samples,_=data._causal_samples(frames,cfg)
+        before=copy.deepcopy(samples[0]['inputs'])
+        data._attach_labels(samples,frames,SimpleNamespace(labels_for_episode=lambda name:labels),cfg)
+        sample=samples[0]
+        for key in before:np.testing.assert_array_equal(before[key],sample['inputs'][key])
+        self.assertEqual(sample['labels']['cohort_member'].sum(axis=1).tolist(),[2,2])
+        self.assertEqual(sample['labels']['member_valid'].sum(axis=1).tolist(),[1,2])
+        self.assertEqual(sample['labels']['group_valid'].tolist(),[False,True])
+        self.assertEqual(sample['labels']['cohort_missing_labels'].tolist(),[1,0])
+        batch=data.collate_sequences([sample]);inputs,truth=train_dynamics.horizon_batch(batch,1,torch.device('cpu'))
+        model=HierarchicalDynamicsNetwork({'hidden_dim':16})
+        prediction=model(inputs);loss,terms=hierarchical_dynamics_loss(prediction,truth,{})
+        self.assertEqual(terms['count'],1)
+        for key in ('group','group_velocity','shape','relative_position','relative_velocity'):
+            self.assertEqual(float(terms[key]),0.,key)
+        loss.backward()
+        self.assertTrue(all(p.grad is None or torch.isfinite(p.grad).all() for p in model.parameters()))
+        poisoned=copy.deepcopy(truth)
+        poisoned['group_center'].fill_(1e6);poisoned['relative_position'].fill_(1e6)
+        _,check=hierarchical_dynamics_loss(prediction,poisoned,{})
+        self.assertEqual(float(check['group']),0.)
+        storage={}
+        with torch.no_grad():full=model(batch['inputs'])
+        train_dynamics.accumulate_metrics(storage,batch,full,[1,2])
+        metrics=train_dynamics.summarize_metrics(storage)['G2']['2']
+        self.assertEqual(metrics['cohort_group_expected_points'],2)
+        self.assertEqual(metrics['cohort_group_missing_labels'],1)
+        self.assertEqual(metrics['cohort_group_label_coverage'],.5)
+        broken={k:v.clone() for k,v in truth.items()};broken['group_valid'].fill_(True)
+        with self.assertRaisesRegex(ValueError,'Incomplete GT cohort'):
+            hierarchical_dynamics_loss(prediction,broken,{})
+
+    def test_new_future_members_do_not_change_fixed_cohort_labels(self):
+        frames,evaluator=synthetic_episode()
+        original=copy.deepcopy(evaluator.labels_for_episode(frames[0]['episode_id']))
+        labels=copy.deepcopy(original)
+        for index in range(2,6):
+            labels[index]['ids'].append(99);labels[index]['positions_base_local'].append([1000.,2000.,3000.])
+        cfg=data._configuration(dict(history_frames=2,train_horizon_frames=1,rollout_frames=2,forecast_horizons=[1,2]))
+        a,_=data._causal_samples(frames,cfg);b,_=data._causal_samples(frames,cfg)
+        data._attach_labels(a,frames,SimpleNamespace(labels_for_episode=lambda name:original),cfg)
+        data._attach_labels(b,frames,SimpleNamespace(labels_for_episode=lambda name:labels),cfg)
+        for key in a[0]['inputs']:np.testing.assert_array_equal(a[0]['inputs'][key],b[0]['inputs'][key])
+        for key in ('group_center','group_spatial_covariance','cohort_member','group_valid'):
+            np.testing.assert_array_equal(a[0]['labels'][key],b[0]['labels'][key])
+        self.assertFalse(b[0]['labels']['full_group_same_cohort'].any())
+        self.assertTrue(b[0]['labels']['group_valid'].all())
+
+    def test_unmatched_origin_is_not_silently_dropped_from_group_target(self):
+        frames,evaluator=synthetic_episode()
+        labels=copy.deepcopy(evaluator.labels_for_episode(frames[0]['episode_id']))
+        for index in (0,1):
+            labels[index]['detection_uid_to_gt_id']={uid:gt for uid,gt in labels[index]['detection_uid_to_gt_id'].items() if gt==1}
+        cfg=data._configuration(dict(history_frames=2,train_horizon_frames=1,rollout_frames=2,forecast_horizons=[1,2]))
+        samples,_=data._causal_samples(frames,cfg)
+        data._attach_labels(samples,frames,SimpleNamespace(labels_for_episode=lambda name:labels),cfg)
+        sample=samples[0]
+        self.assertEqual(sample['labels']['cohort_member'].sum(axis=1).tolist(),[2,2])
+        self.assertFalse(sample['labels']['group_valid'].any())
+        self.assertTrue(sample['labels']['member_valid'].any())
+
     def test_synthetic_optimizer_step_checkpoint_and_prediction_export(self):
         samples, sequence_config, evaluator = synthetic_samples()
         sample = next(s for s in samples if s['metadata']['origin_frame_idx'] == 2)

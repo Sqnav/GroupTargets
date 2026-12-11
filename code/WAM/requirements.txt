@@ -1,0 +1,4 @@
+numpy
+Pillow
+torch
+# The optional wan22 backend also requires its local FastWAM checkout's dependencies.

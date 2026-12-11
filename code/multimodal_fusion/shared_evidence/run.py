@@ -10,6 +10,7 @@ import re
 import sys
 import numpy as np
 from tqdm import tqdm
+from source_identity import source_identity
 from ..artifacts import atomic_npz
 from ..scripts.common import atomic_json,clean,digest,sha_file
 from ..scripts.query_radar import PROJECT,MODULE,episode_name
@@ -23,8 +24,8 @@ DIRECTORY=Path(__file__).resolve().parent
 
 
 def implementation_sha():
-    sources={str(p.relative_to(MODULE)):sha_file(p) for p in sorted(DIRECTORY.glob('*.py'))}
-    sources.update({name:sha_file(MODULE/name) for name in ('scripts/radar.py','scripts/geometry.py','scripts/common.py','artifacts.py','protocol/calibration.py')})
+    sources={str(p.relative_to(MODULE)):source_identity(p) for p in sorted(DIRECTORY.glob('*.py'))}
+    sources.update({name:source_identity(MODULE/name) for name in ('scripts/radar.py','scripts/geometry.py','scripts/common.py','artifacts.py','protocol/calibration.py')})
     return digest(sources)
 
 
@@ -285,7 +286,7 @@ def write_report(output,metrics,scope):
     lines+=['','节点来自物理有效区域内的局部峰及其原生网格邻域；一个节点可能受到多个成员和相干交叉项共同影响，不代表一架 UAV。',
         '全部有交集的 Candidate–Evidence 边保留。群状态/关系仅调节固定核的上下文权重；不进行一对一分配，不选择最终深度。',
         'Observer 是几何支持先验；没有从混合功率中减去观察机功率。Background 是候选和观察机区域之外的未解释保留响应，不是独立噪声真值。',
-        '只导出一套完整共享证据表示，包含成员节点、候选节点及跨成员共享连接；不额外保存上下文对照。Phase F 仅训练 B1/B2。',
+        '只导出一套完整共享证据表示，包含成员节点、候选节点及跨成员共享连接；不额外保存上下文对照。Phase F 仅训练 B2。',
         '阈值以下响应及节点上限导致的丢弃范围，在 extraction_statistics 中单独记录。未解释节点比例仅以保留证据节点为分母，不等同于整幅功率的未解释能量比例。',
         '频率/空间 FFT 维度采用周期边界；距离轴不跨边界。均值、能量、局部协方差为混合响应统计，能量按原生 bin 离散求和。',
         '', '输出：每帧 .npz 保存 evidence_tokens、candidate_evidence_edges、member_evidence_context、observer_support_bin_ids、background_evidence、ambiguity_scores 和有效性掩码；同名 .json 保存来源 SHA、输入状态与五项统计。',

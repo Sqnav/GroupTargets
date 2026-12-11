@@ -1,4 +1,4 @@
-"""Train exactly B1/B2, compare frozen B0 on held-out validation episodes."""
+"""Train exactly B2, compare frozen B0 on held-out validation episodes."""
 import argparse
 from contextlib import nullcontext
 import fcntl
@@ -74,7 +74,8 @@ def restore_rng(state):
 
 def checkpoint_load(path,binding,device='cpu'):
     record=torch.load(path,map_location=device,weights_only=False)
-    if record.get('schema')!=SCHEMA or not equivalent_training_binding(record.get('binding'),binding):
+    if (binding.get('variant')!='B2' or record.get('binding',{}).get('variant')!='B2'
+            or record.get('schema')!=SCHEMA or not equivalent_training_binding(record.get('binding'),binding)):
         raise ValueError('Checkpoint inputs/config/code changed; choose a separate --localization-output: '+str(path))
     return record
 
@@ -111,7 +112,7 @@ def make_loader(dataset,config,train=False,seed=0):
 
 
 def batch_size_at_epoch(config,epoch):
-    """Epoch is one-based; a shared prefix schedule keeps B1/B2 budgets equal."""
+    """Epoch is one-based; resume preserves the recorded batch schedule."""
     result=int(config['batch_size']);previous=0
     for item in config.get('batch_size_schedule',[]):
         start=item['start_epoch'];size=item['batch_size']
@@ -267,7 +268,7 @@ def prediction_export(metadata,output,index):
 
 @torch.inference_mode()
 def evaluate_models(models,dataset,output,config,device):
-    root=Path(output);records={name:[] for name in ('B0','B1','B2')}
+    root=Path(output);records={name:[] for name in ('B0','B2')}
     checkpoint={name:sha_file(root/name/'best.pt') for name in models}
     streams={};temporaries={};finals={}
     try:
@@ -276,7 +277,7 @@ def evaluate_models(models,dataset,output,config,device):
             final=folder/'validation_predictions.jsonl';temporary=final.with_name(final.name+f'.{os.getpid()}.tmp')
             streams[name]=temporary.open('w');temporaries[name]=temporary;finals[name]=final
         for model in models.values():model.eval()
-        for batch in tqdm(make_loader(dataset,config),desc='B0/B1/B2 validation',unit='batch',dynamic_ncols=True):
+        for batch in tqdm(make_loader(dataset,config),desc='B0/B2 validation',unit='batch',dynamic_ncols=True):
             inputs=to_device(batch['inputs'],device)
             for name in records:
                 output=baseline(inputs) if name=='B0' else models[name](inputs)
@@ -308,7 +309,7 @@ def export_train_predictions(models,dataset,output,config,device):
             model.eval();paths[name]=root/name/'train_predictions.jsonl'
             temporary[name]=paths[name].with_name(paths[name].name+f'.{os.getpid()}.tmp')
             streams[name]=temporary[name].open('w')
-        for batch in tqdm(make_loader(dataset,config),desc='B1/B2 TRAIN predictions',unit='batch',dynamic_ncols=True):
+        for batch in tqdm(make_loader(dataset,config),desc='B2 TRAIN predictions',unit='batch',dynamic_ncols=True):
             inputs=to_device(batch['inputs'],device)
             for name,model in models.items():
                 prediction=model(inputs)
@@ -325,13 +326,13 @@ def export_train_predictions(models,dataset,output,config,device):
 
 def write_report(output,metrics,config,binding):
     lines=['# 群体感知共享证据联合定位','',
-        'B0 复用原始视觉位置；只训练 B1、B2。两者使用相同基础输入、优化设置、训练轮数及随机种子，区别是跨成员共享证据消息。',
+        'B0 复用原始视觉位置；只训练 B2，通过跨成员共享证据消息精化定位。',
         '所有模型输入来自冻结视觉、群状态与雷达证据。GT 只进入训练标签/离线指标，不进入 forward。检测器和原始深度头不更新。',
         '训练、验证按 episode 划分，沿用前 800 / 后 200 段；没有新增 TEST。当前 TRAIN 冻结预测含视觉训练内样本，不宣称完整视觉链 OOF。',
         'σ 候选尺度由兼容 TRAIN 深度头 OOF 校准；检测器本身不是 OOF。融合输出 σ 尚未进行独立覆盖率校准。',
         '未验收 Doppler 时不使用窄速度先验或径向速度监督；40 维频谱仅作实测形状特征。',
         f'每模型训练 {config["epochs"]} 轮，最终 batch={config["batch_size"]}，seed={config["seed"]}。',
-        f'两模型相同 batch 计划：{config.get("batch_size_schedule", "全程固定")}。缓存和调度优化保留原模型、损失与匹配方式。',
+        f'B2 batch 计划：{config.get("batch_size_schedule", "全程固定")}。缓存和调度优化保留原模型、损失与匹配方式。',
         f'来源与配置 SHA：`{digest(binding)}`。','',
         '指标与群体规模/可见率分组、episode 配对 Bootstrap 见 metrics.json；逐模型 validation_metrics.json 保存独立指标。',
         '三维误差统计以匹配成功且有效的预测为分母；全 GT 成功率将漏检和无效定位计作失败。两个模型的配对比较使用相同帧/成员。',
@@ -340,7 +341,7 @@ def write_report(output,metrics,config,binding):
         '|模型|3D RMSE(m)|3D MAE(m)|P95(m)|全 GT ≤1m|全 GT ≤3m|',
         '|---|---:|---:|---:|---:|---:|']
     def fmt(value,percent=False):return '—' if value is None else f'{value*100:.2f}%' if percent else f'{value:.4f}'
-    for name in ('B0','B1','B2'):
+    for name in ('B0','B2'):
         m=metrics['models'][name]['overall']
         lines.append('|'+ '|'.join([name,*[fmt(m[key]) for key in ('position_rmse_m','position_mae_m','position_p95_m')],
             fmt(m['success_1m'],True),fmt(m['success_3m'],True)])+'|')
@@ -385,14 +386,14 @@ def load_config(args):
 def training_progress_counts(output,binding,datasets,config):
     frames_per_epoch=len(datasets['train'])+len(datasets['validation'])
     completed=0
-    for variant in ('B1','B2'):
+    for variant in ('B2',):
         path=Path(output)/variant/'last.pt'
         if path.is_file():
             record=checkpoint_load(path,{**binding,'variant':variant})
             epoch=int(record['epoch'])
             if not 0<=epoch<=config['epochs']:raise ValueError('Invalid completed epoch for total progress')
             completed+=epoch*frames_per_epoch
-    return 2*config['epochs']*frames_per_epoch,completed
+    return config['epochs']*frames_per_epoch,completed
 
 
 def run(args):
@@ -444,7 +445,7 @@ def _run_locked(args):
     binding=dict(schema=SCHEMA,config=config,implementation_sha256=implementation_sha(),
         protocol=protocol,window=args.window,datasets={name:{k:v for k,v in d.binding.items() if k!='sources'} for name,d in datasets.items()},
         split_manifest_sha256=sha_file(args.splits),training_input_scope='frozen current visual predictions; TRAIN is not depth-head OOF',
-        models=['B1','B2'],GT_in_forward=False,TEST_added=False)
+        models=['B2'],GT_in_forward=False,TEST_added=False)
     marker=output/'complete.json'
     def done():
         try:
@@ -453,7 +454,7 @@ def _run_locked(args):
         except (OSError,ValueError,KeyError,TypeError):return False
     if args.check_only:
         valid=done();print('[localization] '+('All outputs verified' if valid else 'Missing or stale outputs'),flush=True);return 0 if valid else 1
-    if done():print('[localization] B1/B2 and comparison outputs verified; skip.',flush=True);return 0
+    if done():print('[localization] B2 and comparison outputs verified; skip.',flush=True);return 0
     if args.device=='cuda' and not torch.cuda.is_available():raise ValueError('CUDA requested but unavailable; use --device cpu for a small verification')
     # Prepare CPU shards before CUDA initialization, then release original datasets.
     if config['tensor_cache']:
@@ -464,15 +465,15 @@ def _run_locked(args):
     print(f'[training] parallel={config["parallel_mode"]}, global batch={config["batch_size"]}, '
           f'tensor_cache={config["tensor_cache"]}, log_every={config["log_every_batches"]}',flush=True)
     if config.get('batch_size_schedule'):
-        print('[training] B1/B2 shared batch schedule: '+json.dumps(config['batch_size_schedule']),flush=True)
+        print('[training] B2 shared batch schedule: '+json.dumps(config['batch_size_schedule']),flush=True)
     with nullcontext():
         device=torch.device(args.device)
         atomic_json(output/'run_config.json',dict(binding=binding,device=str(device),gpu_count=torch.cuda.device_count() if device.type=='cuda' else 0))
         models={}
         total_frames,completed_frames=training_progress_counts(output,binding,datasets,config)
-        with tqdm(total=total_frames,initial=completed_frames,desc='B1+B2 总训练进度',unit='frame',
+        with tqdm(total=total_frames,initial=completed_frames,desc='B2 总训练进度',unit='frame',
                   dynamic_ncols=True,mininterval=.5) as progress:
-            for variant in ('B1','B2'):
+            for variant in ('B2',):
                 model,_=train_variant(variant,datasets['train'],datasets['validation'],output,config,binding,device,progress=progress)
                 # Keep one small model per variant for paired validation; no front end is loaded.
                 models[variant]=model
@@ -481,9 +482,9 @@ def _run_locked(args):
         write_report(output,metrics,config,binding)
         if implementation_sha()!=binding['implementation_sha256']:raise ValueError('Localization source changed during training')
         paths=['run_config.json','metrics.json','LOCALIZATION_REPORT_CN.md']
-        for variant in ('B1','B2'):
+        for variant in ('B2',):
             paths += [f'{variant}/{p}' for p in ('best.pt','last.pt','complete.json','history.json','loss.png','train_predictions.jsonl')]
-        for variant in ('B0','B1','B2'):
+        for variant in ('B0','B2'):
             paths += [f'{variant}/{p}' for p in ('validation_predictions.jsonl','validation_metrics.json','evaluation_rows.json')]
         atomic_json(marker,dict(status='complete',binding=binding,artifacts_sha256={p:sha_file(output/p) for p in paths}))
     print('[localization] Complete: '+str(output/'LOCALIZATION_REPORT_CN.md'),flush=True)

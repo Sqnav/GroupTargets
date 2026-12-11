@@ -1,0 +1,14 @@
+{
+  "backend": "native",
+  "history_frames": 10,
+  "horizon": 8,
+  "image_size": 64,
+  "hidden_dim": 256,
+  "video_hidden_dim": 256,
+  "layers": 4,
+  "heads": 8,
+  "patch_size": 8,
+  "action_scale_m": 5.0,
+  "yaw_scale_deg": 10.0,
+  "lambda_video": 1.0
+}

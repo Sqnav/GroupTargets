@@ -306,7 +306,7 @@ def main(argv=None):
     parser.add_argument('--splits', default=str(PROJECT / 'code/uav_vision/configs/dataset_split.json'))
     parser.add_argument('--world-config', default=str(MODULE / 'configs/world_model.json'))
     parser.add_argument('--world-output', default=str(PROJECT / 'results/joint_processing/world_model'))
-    parser.add_argument('--variant', choices=('B1', 'B2'), default='B2')
+    parser.add_argument('--variant', choices=('B2',), default='B2')
     parser.add_argument('--check-only', action='store_true')
     args = parser.parse_args(argv)
     try:

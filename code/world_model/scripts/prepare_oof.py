@@ -20,6 +20,7 @@ from tqdm import tqdm
 from multimodal_fusion.scripts.common import atomic_json, clean, digest, sha_file
 from multimodal_fusion.scripts.query_radar import PROJECT
 from multimodal_fusion.localization.data import FusionDataset
+from multimodal_fusion.localization.tensor_cache import CachedFusionDataset, prepare_tensor_cache
 from multimodal_fusion.localization.model import LocalizationNetwork
 from multimodal_fusion.localization.run import (atomic_torch, epoch_pass, make_loader, prediction_export,
     raw_model, seed_everything, to_device)
@@ -28,6 +29,36 @@ from .run_state import atomic_jsonl
 from world_model.scripts.source_compatibility import source_name, source_sha
 
 SCHEMA = 'conditional_phase_f_head_episode_oof_v1'
+
+
+class OOFCachedDataset(CachedFusionDataset):
+    """Reopen verified mmap shards in each DDP worker instead of sharing 5 GiB.
+
+    The parent validates every shard against the frozen source binding. Spawn
+    sends only metadata and filenames, not thousands of tensor-storage handles.
+    """
+    @classmethod
+    def from_cached(cls, cached):
+        instance = cls.__new__(cls)
+        instance.__dict__.update(cached.__dict__)
+        return instance
+
+    def __getstate__(self):
+        return {**self.__dict__, '_shards': None}
+
+    def __setstate__(self, state):
+        self.__dict__.update(state)
+        episodes = dict.fromkeys(episode for episode, _ in self._locations)
+        self._shards = {episode: torch.load(self.cache_root/(episode+'.pt'),
+            map_location='cpu', mmap=True, weights_only=True) for episode in episodes}
+
+
+def cached_subset(dataset, indices):
+    subset = Subset(dataset, indices)
+    # Subset does not forward dataset attributes; retain the zero-worker mmap
+    # path so each epoch does not spawn redundant DataLoader processes.
+    subset.tensor_cache = getattr(dataset, 'tensor_cache', False)
+    return subset
 
 
 def implementation_sha():
@@ -151,8 +182,8 @@ def fit_fold(dataset, fold_index, output, binding, device):
             raw_model(model).load_state_dict(saved['model'])
             optimizer.load_state_dict(saved['optimizer'])
             first = saved['epoch']; history = saved['history']; distributed.restore_rng(saved,device)
-    training = Subset(dataset, [i for i, sample in enumerate(dataset.samples) if sample[0] in fit])
-    heldout = Subset(dataset, [i for i, sample in enumerate(dataset.samples) if sample[0] in holdout])
+    training = cached_subset(dataset, [i for i, sample in enumerate(dataset.samples) if sample[0] in fit])
+    heldout = cached_subset(dataset, [i for i, sample in enumerate(dataset.samples) if sample[0] in holdout])
     if not len(training) or not len(heldout):
         raise ValueError('Empty fit or held-out frames in OOF fold')
     started = time.monotonic()
@@ -215,6 +246,16 @@ def run(args):
                                 args.splits, split='train', window=binding['window'])
         if dataset.binding['source_sha256'] != binding['phase_f_input_binding']['source_sha256']:
             raise ValueError('Frozen Phase F TRAIN input artifacts changed')
+        expected = dataset.expected
+        if binding['config'].get('tensor_cache', True):
+            cache_root = Path(args.localization_root)/'training_cache'/'tensors'
+            try:
+                cached = prepare_tensor_cache(dataset, cache_root, check_only=True)
+                print('[G2 OOF] Reusing verified frozen fusion tensor cache (read-only).', flush=True)
+            except (OSError, ValueError):
+                cached = prepare_tensor_cache(dataset, output/'training_cache'/'tensors',
+                    workers=binding['config'].get('tensor_cache_workers', 8))
+            dataset = OOFCachedDataset.from_cached(cached)
         atomic_json(output/'run_config.json', binding)
         artifacts = ['run_config.json']
         for i in range(len(binding['folds'])):
@@ -224,8 +265,8 @@ def run(args):
         # Detect concurrent changes rather than publishing mismatched training receipts.
         if plan(args) != binding:
             raise ValueError('OOF source/configuration changed during preparation')
-        for path, expected in dataset.expected.items():
-            if sha_file(path) != expected:
+        for path, expected_sha in expected.items():
+            if sha_file(path) != expected_sha:
                 raise ValueError('OOF training input changed during preparation: '+path)
         atomic_json(output/'complete.json', dict(status='complete', binding=binding,
                     artifacts_sha256={p: sha_file(output/p) for p in artifacts}))
@@ -302,7 +343,7 @@ def main(argv=None):
     parser.add_argument('--visual-root', default=str(PROJECT/'results/uav_vision'))
     parser.add_argument('--data-root', default=str(PROJECT/'data'))
     parser.add_argument('--splits', default=str(PROJECT/'code/uav_vision/configs/dataset_split.json'))
-    parser.add_argument('--variant', choices=('B1','B2'), default='B2')
+    parser.add_argument('--variant', choices=('B2',), default='B2')
     parser.add_argument('--folds', type=int, default=5)
     parser.add_argument('--epochs', type=int)
     parser.add_argument('--loader-workers', type=int)

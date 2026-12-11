@@ -1,0 +1,20 @@
+{
+  "backend": "wan22",
+  "history_frames": 10,
+  "horizon": 8,
+  "image_size": 224,
+  "hidden_dim": 256,
+  "video_hidden_dim": 256,
+  "layers": 4,
+  "heads": 8,
+  "patch_size": 8,
+  "action_scale_m": 5.0,
+  "yaw_scale_deg": 10.0,
+  "lambda_video": 1.0,
+  "wan_source_path": "/data7/ysq/Worldmodel/model/FastWAM/src",
+  "wan_model_base_path": "/data7/ysq/Worldmodel/model",
+  "wan_model_id": "Wan-AI/Wan2.2-TI2V-5B",
+  "wan_dtype": "bfloat16",
+  "wan_video_pretrained": true,
+  "freeze_video_backbone": false
+}

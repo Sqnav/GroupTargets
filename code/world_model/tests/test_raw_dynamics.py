@@ -126,6 +126,61 @@ class RawDynamicsTests(unittest.TestCase):
         torch.testing.assert_close(moved['group_center'], expected['group_center'] + translation, rtol=2e-5, atol=2e-5)
         torch.testing.assert_close(swapped['attention'], expected['attention'][:, :, permutation][:, :, :, permutation])
 
+    def test_peer_motion_masks_have_independent_denominators_and_no_self_edges(self):
+        model = self.model(learned=True)
+        position = torch.tensor([[[0.,0.,0.],[10.,0.,0.],[20.,0.,0.]]])
+        velocity = torch.tensor([[[5.,0.,0.],[4.,0.,0.],[9999.,9999.,9999.]]])
+        acceleration = torch.tensor([[[9999.,0.,0.],[3.,0.,0.],[9999.,0.,0.]]])
+        valid = torch.ones(1,3,dtype=torch.bool)
+        vv = torch.tensor([[True,True,False]])
+        av = torch.tensor([[False,True,False]])
+        hidden = torch.zeros(1,3,model.hidden_dim)
+        cov = torch.eye(3).expand(1,3,3,3)
+        captured = {}
+        hooks = [model.common_head.register_forward_pre_hook(lambda m,args: captured.update(common=args[0].detach().clone())),
+                 model.edge_encoder.register_forward_pre_hook(lambda m,args: captured.update(edge=args[0].detach().clone()))]
+        args = (position,velocity,acceleration,hidden,cov,valid,torch.ones(1,3),torch.zeros(1,3),torch.ones(1,3),vv,av)
+        try:
+            with torch.no_grad():
+                output = model._peers(*args)
+                values = captured['common']
+                torch.testing.assert_close(values[0,:,model.hidden_dim]*model.velocity_scale,torch.tensor([4.,5.,4.5]))
+                torch.testing.assert_close(values[0,:,model.hidden_dim+3]*model.acceleration_scale,torch.tensor([3.,0.,3.]))
+                # Availability flags/counts distinguish unknown from measured zero.
+                torch.testing.assert_close(values[0,:,-4],torch.ones(3))
+                torch.testing.assert_close(values[0,:,-2],torch.tensor([1.,0.,1.]))
+                pair = valid[:,:,None] & valid[:,None,:] & vv[:,:,None] & vv[:,None,:]
+                pair &= ~torch.eye(3,dtype=torch.bool)[None]
+                torch.testing.assert_close(captured['edge'][...,15:18],pair[...,None].expand(-1,-1,-1,3).float())
+                self.assertTrue((output[3].diagonal(dim1=-2,dim2=-1)==0).all())
+                # Invalid filler values (including NaN) cannot affect any peer path.
+                dirty_v = torch.where(vv[...,None],velocity,torch.nan)
+                dirty_a = torch.where(av[...,None],acceleration,torch.nan)
+                dirty = model._peers(position,dirty_v,dirty_a,*args[3:])
+                for actual,expected in zip(dirty,output):torch.testing.assert_close(actual,expected)
+                unknown = model._peers(position,dirty_v,dirty_a,*args[3:-2],torch.zeros_like(vv),torch.zeros_like(av))
+                self.assertTrue(torch.isfinite(unknown[0]).all())
+                self.assertTrue((captured['common'][...,-4:]==0).all())
+        finally:
+            for hook in hooks:hook.remove()
+
+    def test_physical_group_moments_are_arithmetic_not_confidence_weighted(self):
+        from world_model.src.learning.model import cohort_state
+        p = torch.tensor([[[0.,0.,0.],[10.,0.,0.],[999.,999.,999.]]])
+        valid = torch.tensor([[True,True,False]])
+        args = (p,p,torch.zeros(1,3,16),valid)
+        a = cohort_state(*args,torch.tensor([[.05,1.,1.]]),valid)
+        b = cohort_state(*args,torch.tensor([[1.,.05,1.]]),valid)
+        for i in (0,1,2,4):torch.testing.assert_close(a[i],b[i])
+        torch.testing.assert_close(a[1],torch.tensor([[5.,0.,0.]]))
+        torch.testing.assert_close(a[4][0,0,0],torch.tensor(25.))
+        inputs,_,_=history_inputs();batch=tensors(inputs)
+        batch['velocity_valid'][:,:,0]=False
+        with torch.no_grad():output=self.model()(batch)
+        self.assertTrue(output['group_valid'].all())
+        self.assertFalse(output['group_velocity_valid'].any())
+        self.assertTrue((output['relative_velocity']==0).all())
+
     def test_future_measurements_and_gt_cannot_change_causal_origin_inputs(self):
         frames = [frame(i, float(i), observation('uav1', [10. + i, 0., 0.], i)) for i in range(5)]
         config = data._configuration(dict(history_frames=2, train_horizon_frames=1,

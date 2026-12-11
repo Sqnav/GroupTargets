@@ -7,8 +7,10 @@ explicitly validated, episode-held-out Phase F head prediction stream. This is
 conditional head OOF, not OOF of the frozen detector and visual depth backbone.
 """
 from collections import Counter, OrderedDict, defaultdict, deque
+from concurrent.futures import ProcessPoolExecutor
 import copy
 import json
+import multiprocessing
 import os
 from pathlib import Path
 import re
@@ -17,11 +19,12 @@ import numpy as np
 
 from multimodal_fusion.scripts.common import atomic_json, digest, sha_file
 from ..tracker import HierarchicalTracker, SOURCE_MODE, validated_config
-from ..state import aggregate_group
+from .contracts import GROUP_CONTRACT, GROUP_DEFINITION, MOTION_CONTRACT
 from world_model.scripts.source_compatibility import source_name, source_sha
 
 
-SCHEMA = 'causal_hierarchical_dynamics_sequences_raw_observations_v2'
+SCHEMA = 'causal_hierarchical_dynamics_sequences_fixed_cohort_v3'
+_SEQUENCE_WORK_STATE = None
 DEFAULTS = dict(history_frames=10, train_horizon_frames=5, rollout_frames=10,
                 forecast_horizons=[5, 10], tracker={})
 _INPUT_MEMBER_KEYS = {
@@ -31,7 +34,7 @@ _INPUT_MEMBER_KEYS = {
 }
 _LABEL_MEMBER_KEYS = {
     'position', 'velocity', 'member_valid', 'velocity_valid',
-    'relative_position', 'relative_velocity', 'relative_velocity_valid',
+    'relative_position', 'relative_velocity', 'relative_velocity_valid', 'cohort_member',
 }
 _BASELINE_MEMBER_KEYS = {'position', 'velocity', 'covariance', 'member_valid',
                          'velocity_valid', 'relative_position', 'relative_velocity'}
@@ -186,11 +189,11 @@ def _baseline_arrays(states, world_ids, member_eligible=None, config=None):
                   group_center=np.zeros((horizon, 3), np.float32),
                   group_velocity=np.zeros((horizon, 3), np.float32),
                   group_spatial_covariance=np.zeros((horizon, 3, 3), np.float32),
-                  group_valid=np.zeros(horizon, bool), group_velocity_valid=np.zeros(horizon, bool))
+                  group_valid=np.zeros(horizon, bool), group_velocity_valid=np.zeros(horizon, bool),
+                  shape_valid=np.zeros(horizon, bool))
     for t, state in enumerate(states):
         selected = [m for m in state['members'] if m['world_track_id'] in eligible_ids]
         members = {m['world_track_id']: m for m in selected}
-        group = aggregate_group(selected, config)
         for n, identifier in enumerate(world_ids):
             member = members.get(identifier)
             if member is None:
@@ -206,17 +209,23 @@ def _baseline_arrays(states, world_ids, member_eligible=None, config=None):
             if velocity is not None:
                 result['velocity'][t, n] = velocity
             result['velocity_valid'][t, n] = bool(member.get('velocity_valid'))
-            if group.get('valid'):
-                result['relative_position'][t, n] = position - np.asarray(group['center'])
-            if group.get('velocity_valid') and result['velocity_valid'][t, n] and velocity is not None:
-                result['relative_velocity'][t, n] = velocity - np.asarray(group['velocity'])
-        if group.get('valid'):
-            result['group_center'][t] = group['center']
-            result['group_spatial_covariance'][t] = group['spatial_covariance']
+        valid = result['member_valid'][t]
+        if not np.array_equal(valid, member_eligible):
+            raise ValueError('Raw-CV baseline changed the fixed origin cohort')
+        if valid.any():
+            points = result['position'][t, valid]
+            center = points.mean(0)
+            relative = points - center
+            result['group_center'][t] = center
+            result['group_spatial_covariance'][t] = relative.T @ relative / len(points)
+            result['relative_position'][t, valid] = relative
             result['group_valid'][t] = True
-        if group.get('velocity_valid'):
-            result['group_velocity'][t] = group['velocity']
-            result['group_velocity_valid'][t] = True
+            result['shape_valid'][t] = len(points) >= 2
+            if result['velocity_valid'][t, valid].all():
+                speed = result['velocity'][t, valid].mean(0)
+                result['group_velocity'][t] = speed
+                result['group_velocity_valid'][t] = True
+                result['relative_velocity'][t, valid] = result['velocity'][t, valid] - speed
     return result
 
 
@@ -325,7 +334,12 @@ def _label_sample(sample, frames, labels, past_assignments, config):
         claims[gt_id].append(key)
     ambiguous = {key for values in claims.values() if len(values) > 1 for key in values}
     anchors = {key: value for key, value in anchors.items() if key not in ambiguous}
-    result = dict(position=np.zeros((horizon, count, 3), np.float32),
+    result = dict(cohort_member=np.broadcast_to(eligible, (horizon, count)).copy(),
+                  cohort_size=np.full(horizon, int(eligible.sum()), np.int64),
+                  cohort_missing_labels=np.full(horizon, int(eligible.sum()), np.int64),
+                  shape_valid=np.zeros(horizon, bool),
+                  full_group_same_cohort=np.zeros(horizon, bool),
+                  position=np.zeros((horizon, count, 3), np.float32),
                   velocity=np.zeros((horizon, count, 3), np.float32),
                   member_valid=np.zeros((horizon, count), bool),
                   velocity_valid=np.zeros((horizon, count), bool),
@@ -359,13 +373,15 @@ def _label_sample(sample, frames, labels, past_assignments, config):
                 result['velocity'][t, n] = velocity
                 result['velocity_valid'][t, n] = True
         valid = result['member_valid'][t]
-        if valid.any():
+        result['cohort_missing_labels'][t] = int(np.count_nonzero(eligible & ~valid))
+        if eligible.any() and np.array_equal(valid, eligible):
             positions = result['position'][t, valid]
             center = positions.mean(0)
             centered = positions - center
             result['group_center'][t] = center
             result['group_spatial_covariance'][t] = centered.T @ centered / len(positions)
             result['group_valid'][t] = True
+            result['shape_valid'][t] = len(positions) >= 2
             result['relative_position'][t, valid] = centered
             # A partial set of member velocities cannot supervise the complete
             # anchored group's velocity without changing its member support.
@@ -377,6 +393,8 @@ def _label_sample(sample, frames, labels, past_assignments, config):
                 result['relative_velocity_valid'][t, valid] = True
         full_positions = np.asarray(target['positions_base_local'], np.float32).reshape(-1, 3)
         result['full_group_count'][t] = len(full_positions)
+        result['full_group_same_cohort'][t] = (bool(result['group_valid'][t])
+            and set(anchors.values()) == set(target['ids']))
         if len(full_positions) and np.isfinite(full_positions).all():
             center = full_positions.mean(0)
             centered = full_positions - center
@@ -385,7 +403,10 @@ def _label_sample(sample, frames, labels, past_assignments, config):
             result['full_group_valid'][t] = True
     origin_truth = set(labels[origin_id]['ids'])
     anchored_truth = origin_truth & set(anchors.values())
-    metadata.update(anchor_gt_ids=[anchors.get(key) for key in world_ids], all_gt_count=len(origin_truth),
+    metadata.update(group_contract=GROUP_CONTRACT,
+                    cohort_world_track_ids=[key for key, ok in zip(world_ids, eligible) if ok],
+                    cohort_member_count=int(eligible.sum()),
+                    anchor_gt_ids=[anchors.get(key) for key in world_ids], all_gt_count=len(origin_truth),
                     anchored_gt_count=len(anchored_truth), missing_origin_gt_anchors=len(origin_truth - anchored_truth),
                     duplicate_gt_identity_claims=sum(len(v) - 1 for v in claims.values()),
                     unlabelled_world_track_count=len(world_ids) - len(anchors),
@@ -485,7 +506,7 @@ def _expected_binding(sources, evaluator, config):
     config = _configuration(config)
     episodes = _source_contract(sources, evaluator)
     implementation_files = [Path(__file__), Path(__file__).parents[1] / 'tracker.py',
-                            Path(__file__).parents[1] / 'state.py']
+                            Path(__file__).parents[1] / 'state.py', Path(__file__).with_name('contracts.py')]
     binding = dict(schema=SCHEMA, config=config, coordinate_frame='base_local',
                    observation_state_mode=SOURCE_MODE,
                    history_measurements='current raw fusion observations only; no filtered or imputed positions',
@@ -497,7 +518,9 @@ def _expected_binding(sources, evaluator, config):
                    episode_splits={name: sources.split_of[name] for name in episodes},
                    training_input_scope='conditional_phase_f_head_oof', full_visual_oof=False,
                    GT_in_model_inputs=False, TEST_added=False,
-                   group_label_scope='unique origin-anchored members; full_group_* separately contains all GT for offline evaluation',
+                   group_contract=GROUP_CONTRACT, motion_contract=MOTION_CONTRACT,
+                   group_label_scope=GROUP_DEFINITION,
+                   full_gt_comparison='separate population-mismatch diagnostic; never the fixed-cohort supervision target',
                    schedule='successive physical-time increments; unavailable padded steps have false future_available labels',
                    relation_context='last causal observation by persistent world ID with relation_age_s; no future feature reads')
     return episodes, config, binding
@@ -530,6 +553,32 @@ def validate_sequence_cache(sources, evaluator, cache_root, config=None):
     return manifest
 
 
+def _prepare_episode(name):
+    sources, evaluator, root, config, binding_sha = _SEQUENCE_WORK_STATE
+    receipt = _current_episode(root, name, binding_sha)
+    if receipt is not None:
+        return name, receipt, True
+    frames = list(sources.iter_episode_frames(name))
+    if not frames or any(frame['episode_id'] != name or frame['split'] != sources.split_of[name] for frame in frames):
+        raise ValueError('Empty, mixed or incorrectly split observation episode: ' + name)
+    samples, counts = _causal_samples(frames, config)
+    _attach_labels(samples, frames, evaluator, config)
+    counts.update(missing_origin_gt_anchors=sum(s['metadata']['missing_origin_gt_anchors'] for s in samples),
+                  duplicate_gt_identity_claims=sum(s['metadata']['duplicate_gt_identity_claims'] for s in samples),
+                  unlabelled_world_tracks=sum(s['metadata']['unlabelled_world_track_count'] for s in samples))
+    data_path = root / 'episodes' / (name + '.npz')
+    metadata_path = root / 'episodes' / (name + '.json')
+    _atomic_npz(data_path, _pack_episode(samples))
+    atomic_json(metadata_path, dict(schema=SCHEMA, episode_id=name, split=sources.split_of[name],
+                                   binding_sha256=binding_sha, samples=[s['metadata'] for s in samples]))
+    receipt = dict(status='complete', episode_id=name, split=sources.split_of[name],
+                   binding_sha256=binding_sha, sample_count=len(samples), counts=counts,
+                   artifacts_sha256={str(p.relative_to(root)): sha_file(p) for p in (data_path, metadata_path)})
+    receipt['content_sha256'] = digest(receipt)
+    atomic_json(root / 'episodes' / (name + '.complete.json'), receipt)
+    return name, receipt, False
+
+
 def prepare_sequences(sources, evaluator, output, config=None):
     """Prepare/reuse per-episode caches, returning their complete manifest.
 
@@ -538,41 +587,40 @@ def prepare_sequences(sources, evaluator, output, config=None):
     schedule; missing/false detections remain slots with separate label masks.
     ``sources`` must be the validated conditional Phase F-head OOF adapter.
     """
+    global _SEQUENCE_WORK_STATE
     episodes, config, binding = _expected_binding(sources, evaluator, config)
     root = Path(output).resolve()
     root.mkdir(parents=True, exist_ok=True)
     binding_sha = digest(binding)
     receipts, totals, reused = {}, Counter(), 0
+    import torch
+    from tqdm import tqdm
+    workers = int(os.environ.get('WORLD_SEQUENCE_WORKERS', '8'))
+    if workers < 1:
+        raise ValueError('WORLD_SEQUENCE_WORKERS must be positive')
+    workers = min(workers, len(episodes), len(os.sched_getaffinity(0)) if hasattr(os, 'sched_getaffinity') else os.cpu_count() or 1)
+    # Fork only before CUDA initialization. Workers inherit immutable validated
+    # sources; each episode writes its own atomic files. Parent verifies all
+    # source hashes again before publishing the global completion marker.
+    if 'fork' not in multiprocessing.get_all_start_methods() or torch.cuda.is_initialized():
+        workers = 1
+    print(f'[G2 sequences] CPU episode workers={workers}.', flush=True)
+    _SEQUENCE_WORK_STATE = (sources, evaluator, root, config, binding_sha)
+    pool = None
     try:
-        from tqdm import tqdm
-        iterator = tqdm(episodes, desc='G2 causal histories + offline labels', unit='episode')
-    except ImportError:
-        iterator = episodes
-    for name in iterator:
-        receipt = _current_episode(root, name, binding_sha)
-        if receipt is not None:
-            reused += 1
+        if workers > 1:
+            pool = ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context('fork'))
+            iterator = pool.map(_prepare_episode, episodes)
         else:
-            frames = list(sources.iter_episode_frames(name))
-            if not frames or any(frame['episode_id'] != name or frame['split'] != sources.split_of[name] for frame in frames):
-                raise ValueError('Empty, mixed or incorrectly split observation episode: ' + name)
-            samples, counts = _causal_samples(frames, config)
-            _attach_labels(samples, frames, evaluator, config)
-            counts.update(missing_origin_gt_anchors=sum(s['metadata']['missing_origin_gt_anchors'] for s in samples),
-                          duplicate_gt_identity_claims=sum(s['metadata']['duplicate_gt_identity_claims'] for s in samples),
-                          unlabelled_world_tracks=sum(s['metadata']['unlabelled_world_track_count'] for s in samples))
-            data_path = root / 'episodes' / (name + '.npz')
-            metadata_path = root / 'episodes' / (name + '.json')
-            _atomic_npz(data_path, _pack_episode(samples))
-            atomic_json(metadata_path, dict(schema=SCHEMA, episode_id=name, split=sources.split_of[name],
-                                           binding_sha256=binding_sha, samples=[s['metadata'] for s in samples]))
-            receipt = dict(status='complete', episode_id=name, split=sources.split_of[name],
-                           binding_sha256=binding_sha, sample_count=len(samples), counts=counts,
-                           artifacts_sha256={str(p.relative_to(root)): sha_file(p) for p in (data_path, metadata_path)})
-            receipt['content_sha256'] = digest(receipt)
-            atomic_json(root / 'episodes' / (name + '.complete.json'), receipt)
-        receipts[name] = receipt
-        totals.update(receipt['counts'])
+            iterator = map(_prepare_episode, episodes)
+        for name, receipt, was_reused in tqdm(iterator, total=len(episodes), desc='G2 causal histories + offline labels', unit='episode'):
+            receipts[name] = receipt
+            reused += int(was_reused)
+            totals.update(receipt['counts'])
+    finally:
+        if pool is not None:
+            pool.shutdown(wait=True, cancel_futures=True)
+        _SEQUENCE_WORK_STATE = None
     # No completion marker is published if an upstream file changed mid-run.
     sources.validate_unchanged()
     evaluator.validate_unchanged()

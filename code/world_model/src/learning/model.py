@@ -8,9 +8,10 @@ origin identity and no new members are introduced during a forecast.
 """
 import torch
 from torch import nn
+from .contracts import GROUP_CONTRACT, MOTION_CONTRACT
 
 
-INPUT_CONTRACT = 'raw_fusion_observation_history_v2'
+INPUT_CONTRACT = 'raw_fusion_history_fixed_cohort_motion_masks_v3'
 FORECAST_INITIALIZATION = (
     'last actual observation in history; valid velocity/acceleration propagate '
     'it to the origin using the elapsed physical time, exclusively as a forecast '
@@ -45,16 +46,31 @@ def masked_softmax(score, valid):
     return weights / weights.sum(-1, keepdim=True).clamp_min(1e-12)
 
 
-def weighted_state(position, velocity, hidden, valid, reliability):
-    """Permutation-invariant moments of currently forecast origin members."""
-    weight = valid.to(position.dtype) * reliability.clamp(.05, 1.)
-    weight = weight / weight.sum(-1, keepdim=True).clamp_min(1e-12)
-    center = torch.einsum('bn,bnc->bc', weight, position)
-    speed = torch.einsum('bn,bnc->bc', weight, velocity)
-    pooled = torch.einsum('bn,bnc->bc', weight, hidden)
-    relative = (position - center[:, None]) * valid[..., None]
+def cohort_state(position, velocity, hidden, valid, reliability, velocity_valid):
+    """Arithmetic physical moments of a fixed cohort; confidence only pools features."""
+    weight = valid.to(position.dtype)
+    weight = weight / weight.sum(-1, keepdim=True).clamp_min(1.)
+    safe_position = torch.where(valid[..., None], position, torch.zeros_like(position))
+    center = torch.einsum('bn,bnc->bc', weight, safe_position)
+    motion_valid = valid & velocity_valid
+    complete_velocity = valid.any(-1) & ((~valid) | motion_valid).all(-1)
+    safe_velocity = torch.where(motion_valid[..., None], velocity, torch.zeros_like(velocity))
+    speed = torch.einsum('bn,bnc->bc', weight, safe_velocity) * complete_velocity[..., None]
+    feature_weight = weight * reliability.clamp(.05, 1.)
+    feature_weight = feature_weight / feature_weight.sum(-1, keepdim=True).clamp_min(1e-12)
+    pooled = torch.einsum('bn,bnc->bc', feature_weight, hidden)
+    relative = (safe_position - center[:, None]) * valid[..., None]
     spread = torch.einsum('bn,bni,bnj->bij', weight, relative, relative)
     return weight, center, speed, pooled, spread
+
+
+def peer_motion(value, pair_valid, reliability, motion_valid):
+    """Unknown motion contributes neither a value nor weight to the denominator."""
+    support = pair_valid & motion_valid[:, None, :]
+    weight = support.to(value.dtype) * reliability[:, None, :].clamp(.05, 1.)
+    weight = weight / weight.sum(-1, keepdim=True).clamp_min(1e-12)
+    safe = torch.where(motion_valid[..., None], value, torch.zeros_like(value))
+    return torch.einsum('bij,bjc->bic', weight, safe), support.sum(-1)
 
 
 class HierarchicalDynamicsNetwork(nn.Module):
@@ -78,8 +94,8 @@ class HierarchicalDynamicsNetwork(nn.Module):
     Absolute position is never encoded: history positions are relative to each
     member's last observed position, and edges use differences. LOMO
     common-motion inputs exclude the queried member; attention has no self
-    edges. Group center/velocity are exact weighted aggregates of member
-    predictions. A separate learned spatial-shape head can shrink, expand or
+    edges. Group center/velocity are arithmetic aggregates of the fixed
+    origin cohort. Group velocity is invalid unless every cohort velocity is valid. A separate learned spatial-shape head can shrink, expand or
     shear their spread and is trained with a shape-consistency penalty. That
     shape is not a position-uncertainty covariance.
     """
@@ -108,11 +124,11 @@ class HierarchicalDynamicsNetwork(nn.Module):
         self.state_encoder = mlp(2 * 36, h)
         self.history_cell = nn.GRUCell(h, h)
         self.rollout_cell = nn.GRUCell(h, h)
-        self.common_head = mlp(h + 15, h, 3)
+        self.common_head = mlp(h + 19, h, 3)
         self.edge_encoder = mlp(2 * 12, h)
         self.edge_score = mlp(3 * h, h, 1)
         self.edge_value = mlp(2 * h, h)
-        self.member_head = mlp(2 * h + 7, h, 3)
+        self.member_head = mlp(2 * h + 8, h, 3)
         self.acceleration_noise_head = mlp(2 * h, h, 6)
         self.initial_velocity_noise_head = mlp(h, h, 6)
         self.shape_head = mlp(h + 6, h, 6)
@@ -162,7 +178,7 @@ class HierarchicalDynamicsNetwork(nn.Module):
         return result * valid[..., None, None]
 
     def _peers(self, position, velocity, acceleration, hidden, covariance,
-               valid, reliability, age, observed):
+               valid, reliability, age, observed, velocity_valid, acceleration_valid):
         b, n, _ = position.shape
         pair_valid = valid[:, :, None] & valid[:, None, :]
         pair_valid = pair_valid & ~torch.eye(n, dtype=torch.bool, device=position.device)[None]
@@ -170,8 +186,10 @@ class HierarchicalDynamicsNetwork(nn.Module):
         weight = weight / weight.sum(-1, keepdim=True).clamp_min(1e-12)
         pooled = torch.einsum('bij,bjc->bic', weight, hidden)
         center = torch.einsum('bij,bjc->bic', weight, position)
-        peer_velocity = torch.einsum('bij,bjc->bic', weight, velocity)
-        peer_acceleration = torch.einsum('bij,bjc->bic', weight, acceleration)
+        velocity_valid = velocity_valid.bool() & valid & torch.isfinite(velocity).all(-1)
+        acceleration_valid = acceleration_valid.bool() & valid & torch.isfinite(acceleration).all(-1)
+        peer_velocity, velocity_count = peer_motion(velocity, pair_valid, reliability, velocity_valid)
+        peer_acceleration, acceleration_count = peer_motion(acceleration, pair_valid, reliability, acceleration_valid)
         offsets = position[:, None] - center[:, :, None]
         spread = torch.einsum('bij,bijk,bijl->bikl', weight, offsets, offsets)
         count = pair_valid.sum(-1)
@@ -180,10 +198,18 @@ class HierarchicalDynamicsNetwork(nn.Module):
         common_input = torch.cat((pooled, peer_velocity / self.velocity_scale,
             peer_acceleration / self.acceleration_scale, six(spread) / self.position_scale**2,
             torch.stack((has_peer.to(position.dtype), torch.log1p(count.to(position.dtype)),
-                         peer_reliability), -1)), -1)
+                         peer_reliability, (velocity_count > 0).to(position.dtype),
+                         torch.log1p(velocity_count.to(position.dtype)),
+                         (acceleration_count > 0).to(position.dtype),
+                         torch.log1p(acceleration_count.to(position.dtype))), -1)), -1)
         common = self.max_common * torch.tanh(self.common_head(common_input)) * has_peer[..., None]
         delta_p = position[:, None] - position[:, :, None]
-        delta_v = velocity[:, None] - velocity[:, :, None]
+        velocity_pair_valid = pair_valid & velocity_valid[:, :, None] & velocity_valid[:, None, :]
+        safe_velocity = torch.where(velocity_valid[..., None], velocity, torch.zeros_like(velocity))
+        delta_v = safe_velocity[:, None] - safe_velocity[:, :, None]
+        # features() supplies an explicit finite mask, distinguishing unknown
+        # relative velocity from a measured zero velocity.
+        delta_v = torch.where(velocity_pair_valid[..., None], delta_v, torch.nan)
         uncertainty = covariance.diagonal(dim1=-2, dim2=-1).sum(-1).clamp_min(self.std_floor**2).sqrt()
         scalar = torch.stack((torch.linalg.vector_norm(delta_p, dim=-1) / self.position_scale,
             uncertainty[:, :, None].expand(-1, -1, n) / self.position_scale,
@@ -198,10 +224,13 @@ class HierarchicalDynamicsNetwork(nn.Module):
         attention = masked_softmax(self.edge_score(torch.cat((own, other, edge), -1)).squeeze(-1), pair_valid)
         context = (attention[..., None] * self.edge_value(torch.cat((other, edge), -1))).sum(-2)
         context = torch.where(has_peer[..., None], context, self.null_relation)
-        relative_geometry = torch.cat(((center - position) / self.position_scale,
-                                       (peer_velocity - velocity) / self.velocity_scale), -1)
-        relative_geometry = relative_geometry * has_peer[..., None]
-        own_input = torch.cat((hidden, context, relative_geometry, has_peer[..., None].to(position.dtype)), -1)
+        relative_velocity_valid = (velocity_count > 0) & velocity_valid
+        relative_velocity = torch.where(relative_velocity_valid[..., None],
+            peer_velocity - safe_velocity, torch.zeros_like(velocity))
+        relative_geometry = torch.cat(((center - position) / self.position_scale * has_peer[..., None],
+                                       relative_velocity / self.velocity_scale), -1)
+        own_input = torch.cat((hidden, context, relative_geometry,
+            has_peer[..., None].to(position.dtype), relative_velocity_valid[..., None].to(position.dtype)), -1)
         member = self.max_relative * torch.tanh(self.member_head(own_input)) * valid[..., None]
         return common, member, context, attention, has_peer
 
@@ -244,6 +273,9 @@ class HierarchicalDynamicsNetwork(nn.Module):
             return dict(position=member, velocity=member, acceleration=member,
                 position_covariance=covariance, covariance=covariance, member_valid=torch.zeros((b, horizon, 0), dtype=torch.bool, device=position.device),
                 velocity_valid=torch.zeros((b, horizon, 0), dtype=torch.bool, device=position.device),
+                acceleration_valid=torch.zeros((b, horizon, 0), dtype=torch.bool, device=position.device),
+                relative_velocity_valid=torch.zeros((b, horizon, 0), dtype=torch.bool, device=position.device),
+                group_velocity_valid=torch.zeros((b, horizon), dtype=torch.bool, device=position.device),
                 group_center=group, group_velocity=group, group_acceleration=group,
                 group_spatial_covariance=spread, member_spatial_covariance=spread,
                 group_valid=torch.zeros((b, horizon), dtype=torch.bool, device=position.device),
@@ -298,6 +330,7 @@ class HierarchicalDynamicsNetwork(nn.Module):
         if 'member_slot_valid' in inputs:
             valid = valid & inputs['member_slot_valid'].bool()
         vv = last_observation(velocity_valid) & valid
+        group_velocity_valid = valid.any(-1) & ((~valid) | vv).all(-1)
         av = last_observation(acceleration_valid) & valid
         p, v, a = origin, last_observation(velocities), last_observation(accelerations)
         baseline_acceleration = a
@@ -328,7 +361,7 @@ class HierarchicalDynamicsNetwork(nn.Module):
             updated = self.rollout_cell(encoded.reshape(b * n, -1), hidden.reshape(b * n, -1)).reshape(b, n, -1)
             hidden = torch.where(valid[..., None], updated, torch.zeros_like(hidden))
             common, residual, context, attention, has_peer = self._peers(p, v, a, hidden,
-                covariance[..., :3, :3], valid, reliability, age, observed)
+                covariance[..., :3, :3], valid, reliability, age, observed, vv, av)
             # Residuals correct the frozen origin acceleration at every step;
             # they are not repeatedly integrated as time-step-dependent jerk.
             a = (baseline_acceleration + common + residual) * valid[..., None]
@@ -341,14 +374,14 @@ class HierarchicalDynamicsNetwork(nn.Module):
             gain = torch.cat((.5 * dt[..., None, None]**2 * identity, dt[..., None, None] * identity), -2)
             covariance = transition @ covariance @ transition.transpose(-1, -2) + gain @ noise @ gain.transpose(-1, -2)
             covariance = (covariance + covariance.transpose(-1, -2)) * .5 * valid[..., None, None]
-            weight, center, speed, pooled, spread = weighted_state(p, v, hidden, valid, reliability)
+            weight, center, speed, pooled, spread = cohort_state(p, v, hidden, valid, reliability, vv)
             group_a = torch.einsum('bn,bnc->bc', weight, a)
             shape = self._shape(spread, pooled, valid.sum(-1) >= 2)
             values = dict(position=p, velocity=v, acceleration=a, position_covariance=covariance[..., :3, :3],
                 group_center=center, group_velocity=speed, group_acceleration=group_a,
                 group_spatial_covariance=shape, member_spatial_covariance=spread,
                 relative_position=(p - center[:, None]) * valid[..., None],
-                relative_velocity=(v - speed[:, None]) * valid[..., None],
+                relative_velocity=(v - speed[:, None]) * (valid & vv & group_velocity_valid[:, None])[..., None],
                 relative_acceleration=(a - group_a[:, None]) * valid[..., None],
                 common_acceleration_residual=common, member_acceleration_residual=residual,
                 attention=attention, null_relation_weight=(~has_peer).to(position.dtype))
@@ -360,6 +393,9 @@ class HierarchicalDynamicsNetwork(nn.Module):
         result = {key: torch.stack(value, 1) for key, value in output.items()}
         result.update(member_valid=valid[:, None].expand(-1, horizon, -1),
             velocity_valid=vv[:, None].expand(-1, horizon, -1),
+            acceleration_valid=valid[:, None].expand(-1, horizon, -1),
+            relative_velocity_valid=(valid & vv & group_velocity_valid[:, None])[:, None].expand(-1, horizon, -1),
+            group_velocity_valid=group_velocity_valid[:, None].expand(-1, horizon),
             group_valid=valid.any(-1)[:, None].expand(-1, horizon),
             shape_valid=(valid.sum(-1) >= 2)[:, None].expand(-1, horizon))
         result['covariance'] = result['position_covariance']

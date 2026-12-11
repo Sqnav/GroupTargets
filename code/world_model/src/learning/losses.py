@@ -65,6 +65,14 @@ def hierarchical_dynamics_loss(output, labels, config=None):
     if future is not None:
         valid = valid & future.bool()[..., None]
     count = int(valid.sum().item())
+    cohort = labels.get('cohort_member')
+    if cohort is None or cohort.shape != target_valid.shape:
+        raise ValueError('G3 requires explicit fixed-cohort labels; rebuild sequence caches')
+    cohort = cohort.bool()
+    if not torch.equal(cohort, cohort[:, :1].expand_as(cohort)):
+        raise ValueError('Group cohort must remain fixed throughout a forecast')
+    if not torch.equal(output['member_valid'].bool(), cohort):
+        raise ValueError('Predicted group support differs from the causal origin cohort')
     names = ('position', 'velocity', 'group', 'group_velocity', 'shape', 'shape_consistency',
              'relative_position', 'relative_velocity', 'nll', 'horizon')
     terms = {name: zero for name in names}
@@ -75,17 +83,21 @@ def hierarchical_dynamics_loss(output, labels, config=None):
     velocity_delta = float(config['huber_delta_velocity_m_s'])
     terms['position'] = _masked_huber(prediction, target, valid, delta, zero)
     target_velocity = _value(labels, 'velocity', 'target_velocity')
-    velocity_valid = labels.get('velocity_valid', target_valid).bool() & valid
+    velocity_valid = labels.get('velocity_valid', target_valid).bool() & valid & output['velocity_valid'].bool()
     terms['velocity'] = _masked_huber(output['velocity'], target_velocity, velocity_valid, velocity_delta, zero)
-    group_valid = labels.get('group_valid', valid.any(-1)).bool() & output['group_valid'].bool()
+    complete_cohort = cohort.any(-1) & ((~cohort) | valid).all(-1)
+    if (labels['group_valid'].bool() & ~complete_cohort).any():
+        raise ValueError('Incomplete GT cohort cannot supervise a complete predicted group')
+    group_valid = labels['group_valid'].bool() & output['group_valid'].bool() & complete_cohort
     if future is not None:
         group_valid = group_valid & future.bool()
     group_target = _value(labels, 'group_center', 'future_group_center')
     terms['group'] = _masked_huber(output['group_center'], group_target, group_valid, delta, zero)
-    group_velocity_valid = labels.get('group_velocity_valid', group_valid).bool() & group_valid
+    group_velocity_valid = (labels.get('group_velocity_valid', group_valid).bool() & group_valid
+                            & output['group_velocity_valid'].bool())
     terms['group_velocity'] = _masked_huber(output['group_velocity'], _value(labels, 'group_velocity', 'future_group_velocity'),
                                            group_velocity_valid, velocity_delta, zero)
-    shape_valid = group_valid & output.get('shape_valid', output['group_valid']).bool()
+    shape_valid = group_valid & output['shape_valid'].bool() & labels['shape_valid'].bool()
     scale = float(config['shape_scale_m2'])
     shape_target = _value(labels, 'group_spatial_covariance', 'future_group_spatial_covariance')
     if shape_target is not None:
@@ -94,8 +106,10 @@ def hierarchical_dynamics_loss(output, labels, config=None):
     if 'member_spatial_covariance' in output:
         terms['shape_consistency'] = _masked_huber(output['group_spatial_covariance'] / scale,
             output['member_spatial_covariance'] / scale, shape_valid, 1., zero)
-    terms['relative_position'] = _masked_huber(output['relative_position'], labels.get('relative_position'), valid, delta, zero)
-    relative_velocity_valid = labels.get('relative_velocity_valid', velocity_valid).bool() & velocity_valid
+    terms['relative_position'] = _masked_huber(output['relative_position'], labels.get('relative_position'),
+                                              valid & group_valid[..., None], delta, zero)
+    relative_velocity_valid = (labels.get('relative_velocity_valid', velocity_valid).bool() & velocity_valid
+                               & group_velocity_valid[..., None])
     terms['relative_velocity'] = _masked_huber(output['relative_velocity'], labels.get('relative_velocity'), relative_velocity_valid, velocity_delta, zero)
     covariance = output['position_covariance'][valid]
     covariance = (covariance + covariance.transpose(-1, -2)) * .5

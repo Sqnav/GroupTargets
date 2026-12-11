@@ -20,7 +20,7 @@ def observation_covariance(direction,depth_std_m,transverse_std_m=.5):
 
 class WorldSources:
     def __init__(self,localization_root,query_root,splits_path,variant='B2',transverse_std_m=.5):
-        if variant not in ('B1','B2'):raise ValueError('G1 observations must use trained B1 or B2')
+        if variant != 'B2':raise ValueError('G1 observations must use trained B2')
         if not np.isfinite(transverse_std_m) or transverse_std_m<=0:raise ValueError('transverse_std_m must be positive')
         self.root=Path(localization_root).resolve();self.query_root=Path(query_root).resolve();self.variant=variant;self.transverse_std_m=transverse_std_m
         self._detection_cache=OrderedDict();self._indices={};self._source_files={};self._frame_checksums={}

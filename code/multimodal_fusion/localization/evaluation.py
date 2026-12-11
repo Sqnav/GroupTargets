@@ -93,9 +93,9 @@ def paired_bootstrap(reference,compared,repeats=1000,seed=20261204):
 
 
 def compare_models(records,bootstrap_replicates=1000,seed=20261204):
-    if set(records)!={'B0','B1','B2'}:raise ValueError('Expected exactly B0 visual baseline and trained B1/B2')
+    if set(records)!={'B0','B2'}:raise ValueError('Expected exactly B0 visual baseline and trained B2')
     records={name:list(rows) for name,rows in records.items()}
     return dict(models={name:evaluate_rows(rows) for name,rows in records.items()},
-        paired_comparisons={f'B2_minus_{ref}':paired_bootstrap(records[ref],records['B2'],bootstrap_replicates,seed) for ref in ('B0','B1')},
+        paired_comparisons={f'B2_minus_{ref}':paired_bootstrap(records[ref],records['B2'],bootstrap_replicates,seed) for ref in ('B0',)},
         evaluation_split='validation (development validation, not a blind TEST)',
-        new_models=['B1','B2'],baseline='B0 frozen visual depth',TEST_added=False)
+        new_models=['B2'],baseline='B0 frozen visual depth',TEST_added=False)
